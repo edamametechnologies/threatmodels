@@ -27,6 +27,7 @@ spec = importlib.util.spec_from_file_location("validate_models", VALIDATOR)
 validate_models = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validate_models)
 problem = validate_models.secret_value_shape_problem
+placeholder_problem = validate_models.secret_placeholder_pattern_problem
 WINDOW = 256
 
 ACCEPTED = [
@@ -108,8 +109,26 @@ class ValueShapeAllowlist(unittest.TestCase):
         data = json.loads(PARAMS.read_text())
         window = data["secret_value_shape_window_bytes"]
         for sig in data["secret_content_signatures"]:
-            with self.subTest(label=sig["label"]):
-                self.assertIsNone(problem(sig["value_shape"], window))
+            for field in ("value_shape", "key_shape"):
+                with self.subTest(label=sig["label"], field=field):
+                    self.assertIsNone(problem(sig[field], window))
+            for pattern in sig["placeholder_values"]:
+                with self.subTest(label=sig["label"], pattern=pattern):
+                    self.assertIsNone(placeholder_problem(pattern))
+
+    def test_placeholder_patterns(self):
+        for pattern in ["your_*", "*example*", "*_here", "changeme", "*...*"]:
+            with self.subTest(pattern=pattern):
+                self.assertIsNone(placeholder_problem(pattern))
+        for pattern, reason in [
+            ("*", "wildcards"),
+            ("**", "wildcards"),
+            ("a*b", "inside"),
+            ("Changeme", "lowercase"),
+            ("change me", "blanks"),
+        ]:
+            with self.subTest(pattern=pattern):
+                self.assertIn(reason, placeholder_problem(pattern))
 
     def test_refused_forms_name_their_reason(self):
         for shape, reason in REFUSED:
@@ -160,6 +179,16 @@ class ValidatorCommand(unittest.TestCase):
                 del data["secret_content_signatures"][0][key]
             return mutate
 
+        def field(key, value):
+            def mutate(data):
+                env = next(s for s in data["secret_content_signatures"] if s["label"] == "env")
+                env[key] = value
+            return mutate
+
+        def shaped_without_shape(data):
+            kube = next(s for s in data["secret_content_signatures"] if s["label"] == "kube")
+            kube["shaped_markers"] = ["users:"]
+
         def window(value):
             def mutate(data):
                 data["secret_value_shape_window_bytes"] = value
@@ -170,6 +199,12 @@ class ValidatorCommand(unittest.TestCase):
             "uppercase": (shape("AKIA[A-Z0-9]{16}"), "uppercase"),
             "no value_shape": (drop("value_shape"), "value_shape"),
             "no requires_any_of": (drop("requires_any_of"), "requires_any_of"),
+            "no key_shape": (drop("key_shape"), "key_shape"),
+            "no placeholder_values": (drop("placeholder_values"), "placeholder_values"),
+            "comment group in a key shape": (field("key_shape", "(?#c)x"), "key_shape"),
+            "a bare wildcard placeholder": (field("placeholder_values", ["*"]), "placeholder_values"),
+            "no shaped_markers": (drop("shaped_markers"), "shaped_markers"),
+            "shaped markers without a shape": (shaped_without_shape, "shaped_markers"),
             "window too small": (window(63), "secret_value_shape_window_bytes"),
             "window not an integer": (window(True), "secret_value_shape_window_bytes"),
         }

@@ -1212,6 +1212,24 @@ def secret_value_shape_problem(shape, window):
     return None
 
 
+def secret_placeholder_pattern_problem(pattern):
+    """Why a `placeholder_values` pattern is refused, or None. A pattern is
+    lowercase text with at most a leading and a trailing `*` wildcard, and
+    some text between them: a bare `*` would declare every value a
+    placeholder."""
+    if not isinstance(pattern, str):
+        return "must be a string"
+    inner = pattern[1:] if pattern.startswith('*') else pattern
+    inner = inner[:-1] if inner.endswith('*') else inner
+    if not inner:
+        return "has no text besides its wildcards"
+    if '*' in inner:
+        return "has a wildcard inside"
+    if inner != inner.lower() or any(c.isspace() for c in inner):
+        return "must be lowercase text without blanks"
+    return None
+
+
 def validate_cve_detection_params(filename: str) -> None:
     """Validate cve-detection-params-db.json structure."""
     allowed_top_keys = {
@@ -1876,6 +1894,7 @@ def validate_cve_detection_params(filename: str) -> None:
         # occurrence, the entry's value shape follows it.
         expected_entry_keys = {
             'label', 'mode', 'hits', 'per_marker', 'markers', 'value_shape', 'requires_any_of',
+            'key_shape', 'placeholder_values', 'shaped_markers',
         }
         allowed_modes = {'any', 'all'}
         if not isinstance(value, list):
@@ -1904,14 +1923,29 @@ def validate_cve_detection_params(filename: str) -> None:
                 raise ValueError(f"{key_name}[{i}]['markers'] must be non-empty")
             required = entry['requires_any_of']
             validate_string_list(required, f"{key_name}[{i}]['requires_any_of']")
-            for field, values in (('markers', markers), ('requires_any_of', required)):
+            shaped = entry['shaped_markers']
+            validate_string_list(shaped, f"{key_name}[{i}]['shaped_markers']")
+            # A released scanner never reads shaped markers; a 2.3.4 scanner
+            # reads them only through the signature's value shape.
+            if shaped and not entry['value_shape']:
+                raise ValueError(f"{key_name}[{i}]['shaped_markers'] need a value_shape")
+            for field, values in (
+                ('markers', markers), ('requires_any_of', required), ('shaped_markers', shaped),
+            ):
                 if any(not marker or marker != marker.lower() for marker in values):
                     raise ValueError(
                         f"{key_name}[{i}]['{field}'] must hold non-empty lowercase markers"
                     )
-            problem = secret_value_shape_problem(entry['value_shape'], window)
-            if problem:
-                raise ValueError(f"{key_name}[{i}]['value_shape'] {problem}")
+            for field in ('value_shape', 'key_shape'):
+                problem = secret_value_shape_problem(entry[field], window)
+                if problem:
+                    raise ValueError(f"{key_name}[{i}]['{field}'] {problem}")
+            placeholders = entry['placeholder_values']
+            validate_string_list(placeholders, f"{key_name}[{i}]['placeholder_values']")
+            for pattern in placeholders:
+                problem = secret_placeholder_pattern_problem(pattern)
+                if problem:
+                    raise ValueError(f"{key_name}[{i}]['placeholder_values'] {pattern!r} {problem}")
 
     def validate_evidence_weights(value, key_name: str) -> None:
         # Corroboration Risk Score signal weights. Malicious signals carry
