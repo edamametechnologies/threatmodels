@@ -1047,6 +1047,171 @@ def validate_sensitive_paths(filename: str) -> None:
     print("Sensitive paths validation successful")
 
 
+# Secret value shapes (cve-detection-params `secret_content_signatures[].
+# value_shape`) are compiled by Rust's `regex` crate in every client and
+# matched, anchored, against the lowercased text after a marker. A shape Rust
+# cannot parse makes 2.3.4+ clients refuse the whole params file; a shape the
+# two engines read differently passes here and means something else there.
+# So the shape is checked against an allowlist of the syntax both read the
+# same way, not compiled and hoped for:
+#   - literals: lowercase ASCII letters, digits, a blank, and punctuation
+#     that is not a metacharacter outside a class;
+#   - escapes: \s \S \d \D \w \W \t \r \n, and an escaped ASCII punctuation
+#     character other than < and > (word boundaries in Rust);
+#   - classes [...] / [^...]: the same literals and escapes, ranges between
+#     two of them; no nested or unescaped [, no POSIX [: :], no && -- ~~;
+#   - groups: (?: ... ) only; alternation |; $ (end of the window);
+#   - quantifiers ? * + {m} {m,} {m,n}, never after another quantifier
+#     (possessive in Python), m <= n <= the window;
+#   - at most SECRET_VALUE_SHAPE_MAX_LEN characters.
+SECRET_VALUE_SHAPE_MAX_LEN = 256
+SECRET_VALUE_SHAPE_ESCAPED_LETTERS = set('sSdDwWtrn')
+SECRET_VALUE_SHAPE_WINDOW_RANGE = (64, 4096)
+
+
+def secret_value_shape_problem(shape, window):
+    """Why `shape` is refused, or None when it is accepted."""
+    import string
+    if not isinstance(shape, str):
+        return "must be a string"
+    if len(shape) > SECRET_VALUE_SHAPE_MAX_LEN:
+        return f"is longer than {SECRET_VALUE_SHAPE_MAX_LEN} characters"
+    escapable = set(string.punctuation) - set('<>')
+    outside_meta = set('\\.+*?()|[]{}^$')
+    plain = set(string.ascii_lowercase + string.digits + ' ') | (set(string.punctuation) - outside_meta)
+    in_class_plain = (set(string.ascii_lowercase + string.digits + ' ') | set(string.punctuation)) - set('[]\\')
+    i, n = 0, len(shape)
+    depth = 0
+    # What the previous token was: None (start, after `(?:` or `|`), 'atom',
+    # or 'quant'. A quantifier needs an atom before it.
+    prev = None
+
+    def escape_at(j):
+        if j + 1 >= n:
+            return None, "ends with a lone backslash"
+        c = shape[j + 1]
+        if c in SECRET_VALUE_SHAPE_ESCAPED_LETTERS or c in escapable:
+            return j + 2, None
+        return None, f"uses the escape \\{c}"
+
+    while i < n:
+        c = shape[i]
+        if c == '\\':
+            i, problem = escape_at(i)
+            if problem:
+                return problem
+            prev = 'atom'
+        elif c == '[':
+            j = i + 1
+            if j < n and shape[j] == '^':
+                j += 1
+            members = 0
+            last_literal = None
+            while True:
+                if j >= n:
+                    return "leaves a class open"
+                d = shape[j]
+                if d == ']':
+                    if members == 0:
+                        return "has an empty class"
+                    break
+                if d == '[':
+                    return "nests a class or uses a POSIX class"
+                if shape.startswith('&&', j) or shape.startswith('--', j) or shape.startswith('~~', j):
+                    return f"uses the class operator {shape[j:j + 2]!r}"
+                if d == '\\':
+                    k, problem = escape_at(j)
+                    if problem:
+                        return problem
+                    e = shape[j + 1]
+                    last_literal = None if e in SECRET_VALUE_SHAPE_ESCAPED_LETTERS else e
+                    j = k
+                elif d == '-' and last_literal is not None and j + 1 < n and shape[j + 1] != ']':
+                    hi = shape[j + 1]
+                    if hi == '\\':
+                        if j + 2 >= n or shape[j + 2] in SECRET_VALUE_SHAPE_ESCAPED_LETTERS:
+                            return "has a range to a class escape"
+                        hi = shape[j + 2]
+                        j += 3
+                    elif 'A' <= hi <= 'Z':
+                        return "spells a letter in uppercase: the text is lowercased"
+                    elif hi in in_class_plain:
+                        j += 2
+                    else:
+                        return f"uses {hi!r} in a class"
+                    if ord(hi) < ord(last_literal):
+                        return "has a reversed range"
+                    last_literal = None
+                elif d in in_class_plain:
+                    last_literal = d
+                    j += 1
+                elif 'A' <= d <= 'Z':
+                    return "spells a letter in uppercase: the text is lowercased"
+                else:
+                    return f"uses {d!r} in a class"
+                members += 1
+            i = j + 1
+            prev = 'atom'
+        elif c == '(':
+            if not shape.startswith('(?:', i):
+                return "uses a group other than (?:"
+            depth += 1
+            i += 3
+            prev = None
+        elif c == ')':
+            if depth == 0 or prev is None:
+                return "closes a group it did not open, or an empty one"
+            depth -= 1
+            i += 1
+            prev = 'atom'
+        elif c == '|':
+            if prev is None:
+                return "has an empty alternative"
+            i += 1
+            prev = None
+        elif c in '?*+':
+            if prev != 'atom':
+                return "has a quantifier without an atom (or after a quantifier)"
+            i += 1
+            prev = 'quant'
+        elif c == '{':
+            close = shape.find('}', i)
+            body = shape[i + 1:close] if close > 0 else ''
+            parts = body.split(',')
+            if close < 0 or len(parts) > 2 or not parts[0].isdigit() or (len(parts) == 2 and parts[1] and not parts[1].isdigit()):
+                return "has a repetition other than {m}, {m,} or {m,n}"
+            low = int(parts[0])
+            high = int(parts[1]) if len(parts) == 2 and parts[1] else low
+            if high < low or high > window:
+                return f"repeats more than the read window ({window}) or a reversed range"
+            if prev != 'atom':
+                return "has a quantifier without an atom (or after a quantifier)"
+            i = close + 1
+            prev = 'quant'
+        elif c == '$':
+            i += 1
+            prev = 'atom'
+        elif c == '.':
+            i += 1
+            prev = 'atom'
+        elif 'A' <= c <= 'Z':
+            return "spells a letter in uppercase: the text is lowercased"
+        elif c in plain:
+            i += 1
+            prev = 'atom'
+        else:
+            return f"uses {c!r}"
+    if depth != 0:
+        return "leaves a group open"
+    if shape and prev is None:
+        return "ends with an empty alternative"
+    try:
+        re.compile(shape)
+    except re.error as e:
+        return f"does not compile: {e}"
+    return None
+
+
 def validate_cve_detection_params(filename: str) -> None:
     """Validate cve-detection-params-db.json structure."""
     allowed_top_keys = {
@@ -1054,6 +1219,7 @@ def validate_cve_detection_params(filename: str) -> None:
         'credential_harvest_min_labels',
         'credential_harvest_non_secret_suffixes',
         'secret_content_scan_max_bytes',
+        'secret_value_shape_window_bytes',
         'secret_content_scan_excluded_path_patterns',
         'secret_content_scan_skip_extensions',
         'secret_content_min_hits',
@@ -1703,40 +1869,14 @@ def validate_cve_detection_params(filename: str) -> None:
                     f"{key_name}['{platform}'][{i}]['writer_path_prefixes']",
                 )
 
-    def validate_secret_value_shape(shape, key_name: str) -> None:
-        # The shape of the value that must follow a marker: a regular
-        # expression the scanner compiles with Rust's `regex` crate and
-        # matches, anchored, against the lowercased text after the marker.
-        # Empty means the marker is the evidence. Only the syntax both
-        # engines share is accepted: Rust's `regex` has no lookaround, no
-        # backreference, no atomic group and no `\Z`.
-        if not isinstance(shape, str):
-            raise ValueError(f"{key_name} must be a string")
-        unsupported = ['(?=', '(?!', '(?<=', '(?<!', '(?>', '(?P=', '\\g<', '\\Z']
-        unsupported += [f'\\{d}' for d in range(1, 10)]
-        for construct in unsupported:
-            if construct in shape:
-                raise ValueError(
-                    f"{key_name} uses {construct!r}, which Rust's regex does not support"
-                )
-        # An uppercase letter outside an escape (`\S`, `\D` are classes)
-        # never matches the lowercased text.
-        literal_part = re.sub(r'\\.', '', shape)
-        if any('A' <= c <= 'Z' for c in literal_part):
-            raise ValueError(
-                f"{key_name} must spell letters in lowercase: it is matched against lowercased text"
-            )
-        try:
-            re.compile(shape)
-        except re.error as e:
-            raise ValueError(f"{key_name} does not compile: {e}") from e
-
-    def validate_secret_content_signatures(value, key_name: str) -> None:
+    def validate_secret_content_signatures(value, key_name: str, window: int) -> None:
         # List of secret-marker signatures consumed by the secret-content
         # scanner. Each entry contributes labels + hit weight when its
         # markers match the (lowercased) file body and, for each marker
         # occurrence, the entry's value shape follows it.
-        expected_entry_keys = {'label', 'mode', 'hits', 'per_marker', 'markers', 'value_shape'}
+        expected_entry_keys = {
+            'label', 'mode', 'hits', 'per_marker', 'markers', 'value_shape', 'requires_any_of',
+        }
         allowed_modes = {'any', 'all'}
         if not isinstance(value, list):
             raise ValueError(f"'{key_name}' must be a list")
@@ -1762,9 +1902,16 @@ def validate_cve_detection_params(filename: str) -> None:
             validate_string_list(markers, f"{key_name}[{i}]['markers']")
             if not markers:
                 raise ValueError(f"{key_name}[{i}]['markers'] must be non-empty")
-            if any(not marker for marker in markers):
-                raise ValueError(f"{key_name}[{i}]['markers'] must not hold an empty marker")
-            validate_secret_value_shape(entry['value_shape'], f"{key_name}[{i}]['value_shape']")
+            required = entry['requires_any_of']
+            validate_string_list(required, f"{key_name}[{i}]['requires_any_of']")
+            for field, values in (('markers', markers), ('requires_any_of', required)):
+                if any(not marker or marker != marker.lower() for marker in values):
+                    raise ValueError(
+                        f"{key_name}[{i}]['{field}'] must hold non-empty lowercase markers"
+                    )
+            problem = secret_value_shape_problem(entry['value_shape'], window)
+            if problem:
+                raise ValueError(f"{key_name}[{i}]['value_shape'] {problem}")
 
     def validate_evidence_weights(value, key_name: str) -> None:
         # Corroboration Risk Score signal weights. Malicious signals carry
@@ -2665,9 +2812,16 @@ def validate_cve_detection_params(filename: str) -> None:
         data['runtime_perfdata_paths'],
         'runtime_perfdata_paths',
     )
+    window = data['secret_value_shape_window_bytes']
+    low, high = SECRET_VALUE_SHAPE_WINDOW_RANGE
+    if isinstance(window, bool) or not isinstance(window, int) or not low <= window <= high:
+        raise ValueError(
+            f"'secret_value_shape_window_bytes' must be an integer within [{low}, {high}]"
+        )
     validate_secret_content_signatures(
         data['secret_content_signatures'],
         'secret_content_signatures',
+        window,
     )
     validate_evidence_weights(
         data['evidence_weights'],
