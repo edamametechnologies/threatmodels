@@ -1703,11 +1703,40 @@ def validate_cve_detection_params(filename: str) -> None:
                     f"{key_name}['{platform}'][{i}]['writer_path_prefixes']",
                 )
 
+    def validate_secret_value_shape(shape, key_name: str) -> None:
+        # The shape of the value that must follow a marker: a regular
+        # expression the scanner compiles with Rust's `regex` crate and
+        # matches, anchored, against the lowercased text after the marker.
+        # Empty means the marker is the evidence. Only the syntax both
+        # engines share is accepted: Rust's `regex` has no lookaround, no
+        # backreference, no atomic group and no `\Z`.
+        if not isinstance(shape, str):
+            raise ValueError(f"{key_name} must be a string")
+        unsupported = ['(?=', '(?!', '(?<=', '(?<!', '(?>', '(?P=', '\\g<', '\\Z']
+        unsupported += [f'\\{d}' for d in range(1, 10)]
+        for construct in unsupported:
+            if construct in shape:
+                raise ValueError(
+                    f"{key_name} uses {construct!r}, which Rust's regex does not support"
+                )
+        # An uppercase letter outside an escape (`\S`, `\D` are classes)
+        # never matches the lowercased text.
+        literal_part = re.sub(r'\\.', '', shape)
+        if any('A' <= c <= 'Z' for c in literal_part):
+            raise ValueError(
+                f"{key_name} must spell letters in lowercase: it is matched against lowercased text"
+            )
+        try:
+            re.compile(shape)
+        except re.error as e:
+            raise ValueError(f"{key_name} does not compile: {e}") from e
+
     def validate_secret_content_signatures(value, key_name: str) -> None:
         # List of secret-marker signatures consumed by the secret-content
         # scanner. Each entry contributes labels + hit weight when its
-        # markers match the (lowercased) file body.
-        expected_entry_keys = {'label', 'mode', 'hits', 'per_marker', 'markers'}
+        # markers match the (lowercased) file body and, for each marker
+        # occurrence, the entry's value shape follows it.
+        expected_entry_keys = {'label', 'mode', 'hits', 'per_marker', 'markers', 'value_shape'}
         allowed_modes = {'any', 'all'}
         if not isinstance(value, list):
             raise ValueError(f"'{key_name}' must be a list")
@@ -1733,6 +1762,9 @@ def validate_cve_detection_params(filename: str) -> None:
             validate_string_list(markers, f"{key_name}[{i}]['markers']")
             if not markers:
                 raise ValueError(f"{key_name}[{i}]['markers'] must be non-empty")
+            if any(not marker for marker in markers):
+                raise ValueError(f"{key_name}[{i}]['markers'] must not hold an empty marker")
+            validate_secret_value_shape(entry['value_shape'], f"{key_name}[{i}]['value_shape']")
 
     def validate_evidence_weights(value, key_name: str) -> None:
         # Corroboration Risk Score signal weights. Malicious signals carry
