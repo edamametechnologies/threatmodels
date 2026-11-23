@@ -10,6 +10,226 @@ import os
 from urllib.parse import urlparse
 
 
+# --- Code signers (macOS) -------------------------------------------------------
+# A code signer as the params publish it: an Apple team id (ten upper-case
+# letters or digits) and a signing identifier, either exactly or as a prefix
+# (the identifier itself, or the identifier followed by '.' and more). Only
+# macOS measures a signer (Endpoint Security, and the running code's
+# signature for a process older than the sensor); the params name signers so
+# that a process is never given what its file name alone claims.
+_TEAM_ID_REGEX = re.compile(r"^[A-Z0-9]{10}$")
+
+
+def _validate_code_signer(signer, where: str, required_keys: set) -> None:
+    if not isinstance(signer, dict) or set(signer.keys()) != required_keys:
+        raise ValueError(f"{where} must hold exactly {sorted(required_keys)}")
+    team = signer['team_id']
+    if not isinstance(team, str) or not _TEAM_ID_REGEX.match(team):
+        raise ValueError(f"{where}['team_id'] must be a ten-character Apple team id: {team!r}")
+    ident = signer['signing_id']
+    if (not isinstance(ident, str) or not ident or ident != ident.strip()
+            or any(c.isspace() or c in '*?/\\' for c in ident)
+            or ident.startswith('.') or ident.endswith('.')):
+        raise ValueError(f"{where}['signing_id'] must be a signing identifier: {ident!r}")
+    if 'signing_id_prefix' in required_keys:
+        if not isinstance(signer['signing_id_prefix'], bool):
+            raise ValueError(f"{where}['signing_id_prefix'] must be a boolean")
+        # A prefix names a vendor's family of identifiers, never a word any
+        # identifier may start with.
+        if signer['signing_id_prefix'] and ident.count('.') < 2:
+            raise ValueError(
+                f"{where}['signing_id'] '{ident}' is too short to be a prefix "
+                "(at least three '.'-separated parts)")
+
+
+def _signer_covers(spec: dict, signing_id: str) -> bool:
+    ident = spec['signing_id']
+    return signing_id == ident or (
+        spec.get('signing_id_prefix', False) and signing_id.startswith(ident + '.'))
+
+
+def _signers_overlap(a: dict, b: dict) -> bool:
+    """Whether one signature can match both specs."""
+    if a['team_id'] != b['team_id']:
+        return False
+    return _signer_covers(a, b['signing_id']) or _signer_covers(b, a['signing_id'])
+
+
+def _image_pattern_matches(pattern: str, path: str) -> bool:
+    """Whether a launcher image pattern (lowercase, '/'-separated: '*' for any
+    characters of one segment, a whole segment '**' for any number of
+    segments) matches all of `path`, as the clients match it
+    (edamame_core transcript_provenance::glob_matches)."""
+
+    def segment_matches(segment: str, text: str) -> bool:
+        parts = segment.split('*')
+        if not text.startswith(parts[0]):
+            return False
+        rest = text[len(parts[0]):]
+        if len(parts) == 1:
+            return rest == ''
+        for piece in parts[1:-1]:
+            at = rest.find(piece)
+            if at < 0:
+                return False
+            rest = rest[at + len(piece):]
+        return len(rest) >= len(parts[-1]) and rest.endswith(parts[-1])
+
+    def segments_match(segments: list, texts: list) -> bool:
+        if not segments:
+            return not texts
+        head, rest = segments[0], segments[1:]
+        if head == '**':
+            return any(segments_match(rest, texts[skip:]) for skip in range(len(texts) + 1))
+        return bool(texts) and segment_matches(head, texts[0]) and segments_match(rest, texts[1:])
+
+    return segments_match(pattern.split('/'), path.split('/'))
+
+
+# Where an agent CLI's own binary lives besides the harness catalog's bin
+# directories, as layouts relative to a home or absolute ('{h}' a home, '{n}'
+# the file name, '{a}'..'{d}' any one segment). Each family applies to a
+# launcher pattern that names one of its words as a literal segment: its free
+# segments are then filled with the pattern's own segments, which is how a
+# pattern reaches into the layout (a scoped npm package, '@scope', names the
+# npm family too). A pattern that names none of them is checked against the
+# bin directories alone, so an application's own directory (no layout word)
+# is never filled into a layout it does not name.
+_INSTALL_LAYOUT_FAMILIES = (
+    # Editor extensions: the agent binary an extension ships.
+    ({'extensions', 'native-binary', '.vscode', '.vscode-insiders', '.vscode-server',
+      '.vscode-oss', '.cursor', '.cursor-server', '.windsurf', '.windsurf-server'},
+     tuple(f"{{h}}/{root}/extensions/{tail}"
+           for root in ('.vscode', '.vscode-insiders', '.vscode-server', '.vscode-oss',
+                        '.cursor', '.cursor-server', '.windsurf', '.windsurf-server')
+           for tail in ('{a}/{n}', '{a}/bin/{n}', '{a}/resources/native-binary/{n}',
+                        '{a}/{b}/{n}', '{a}/{b}/{c}/{n}'))),
+    # Scoop.
+    ({'scoop', 'shims'},
+     ('{h}/scoop/shims/{n}', '{h}/scoop/apps/{a}/current/{n}',
+      '{h}/scoop/apps/{a}/current/bin/{n}', '{h}/scoop/apps/{a}/{b}/{n}',
+      'c:/programdata/scoop/shims/{n}', 'c:/programdata/scoop/apps/{a}/current/{n}')),
+    # WinGet.
+    ({'winget', 'links'},
+     ('{h}/appdata/local/microsoft/winget/links/{n}',
+      '{h}/appdata/local/microsoft/winget/packages/{a}/{n}',
+      '{h}/appdata/local/microsoft/winget/packages/{a}/{b}/{n}',
+      'c:/program files/winget/links/{n}', 'c:/program files/winget/packages/{a}/{n}')),
+    # Chocolatey.
+    ({'chocolatey'},
+     ('c:/programdata/chocolatey/bin/{n}', 'c:/programdata/chocolatey/lib/{a}/tools/{n}',
+      'c:/programdata/chocolatey/lib/{a}/{n}')),
+    # Homebrew casks and formulae, macOS and Linux.
+    ({'homebrew', 'linuxbrew', '.linuxbrew', 'caskroom', 'cellar'},
+     tuple(f"{prefix}/{tail}"
+           for prefix in ('/opt/homebrew', '/usr/local', '/home/linuxbrew/.linuxbrew')
+           for tail in ('caskroom/{a}/{b}/{n}', 'caskroom/{a}/{b}/{c}/{n}',
+                        'cellar/{a}/{b}/bin/{n}', 'cellar/{a}/{b}/{n}'))),
+    # npm, pnpm, Yarn and Bun global packages, and their native binaries.
+    ({'node_modules', '.bin', 'npm', 'pnpm', '.npm-global', '.bun', 'yarn'},
+     tuple(f"{root}/{tail}"
+           for root in ('{h}/.npm-global/lib/node_modules', '{h}/.local/lib/node_modules',
+                        '{h}/appdata/roaming/npm/node_modules',
+                        '{h}/.bun/install/global/node_modules',
+                        '{h}/.local/share/pnpm/global/5/node_modules',
+                        '{h}/library/pnpm/global/5/node_modules',
+                        '{h}/appdata/local/pnpm/global/5/node_modules',
+                        '{h}/.config/yarn/global/node_modules',
+                        '{h}/.nvm/versions/node/{d}/lib/node_modules',
+                        '/usr/local/lib/node_modules', '/usr/lib/node_modules',
+                        '/opt/homebrew/lib/node_modules', 'c:/program files/nodejs/node_modules')
+           for tail in ('.bin/{n}', '{a}/{n}', '{a}/bin/{n}', '{a}/{b}/{n}', '{a}/{b}/bin/{n}',
+                        '{a}/{b}/vendor/{c}/{n}', '{a}/{b}/vendor/{c}/{a}/{n}',
+                        '{a}/{b}/vendor/{c}/{b}/{n}', '{a}/vendor/{c}/{a}/{n}'))),
+    # A native installer's versioned layout (the image named by its version).
+    ({'versions', 'share'},
+     ('{h}/.local/share/{a}/versions/{n}', '{h}/.local/share/{a}/{b}/versions/{n}',
+      '{h}/appdata/local/{a}/versions/{n}')),
+    # Snap.
+    ({'snap'},
+     ('/snap/{a}/current/bin/{n}', '/snap/{a}/{b}/bin/{n}', '/snap/{a}/current/{n}')),
+)
+
+
+def _agent_install_probes(harnesses: dict, launcher: str) -> list:
+    """Paths, lowercase and '/'-separated, where an agent CLI whose binary has
+    the launcher's file name is installed: each bin directory of the agent
+    visibility params' harness catalog (home, versioned, system), and each
+    layout family above that the launcher names, under homes and with free
+    segments filled from the launcher's own segments ('*' read as 'x'), so a
+    pattern written for one user's home or one package is matched too."""
+    segments = launcher.split('/')
+    file_name = segments[-1]
+    fill = sorted({'x'} | {segment.replace('*', 'x') for segment in segments
+                           if segment not in ('', '**')})
+    homes = ['/root', '/var/root'] + [f"{base}/{user}" for user in fill
+                                      for base in ('/home', '/users', 'c:/users')]
+    literals = {segment for segment in segments if segment and '*' not in segment}
+    templates = []
+    for directory in harnesses['home_bin_directories']:
+        templates.append(f"{{h}}/{directory.strip('/').lower()}/{{n}}")
+    for versioned in harnesses['versioned_bin_directories']:
+        templates.append(
+            f"{{h}}/{versioned['root'].strip('/').lower()}/{{d}}/"
+            f"{versioned['bin'].strip('/').lower()}/{{n}}")
+    for directories in harnesses['system_bin_directories'].values():
+        for directory in directories:
+            templates.append(f"{directory.rstrip('/').lower()}/{{n}}")
+    for words, layouts in _INSTALL_LAYOUT_FAMILIES:
+        if literals & words or any(segment.startswith('@') for segment in literals
+                                   if 'node_modules' in words):
+            templates.extend(layouts)
+    probes = []
+    for template in templates:
+        names = [name for name in ('h', 'a', 'b', 'c', 'd') if '{' + name + '}' in template]
+        choices = [homes if name == 'h' else fill for name in names]
+
+        def expand(index, values):
+            if index == len(names):
+                probes.append(template.format(n=file_name, **values))
+                return
+            for value in choices[index]:
+                values[names[index]] = value
+                expand(index + 1, values)
+
+        expand(0, {})
+    return probes
+
+
+def _image_tool_name(segments: list, version_layout_directories: set) -> str:
+    """The tool a launcher pattern's image names, as the clients read an
+    image (edamame_core process_lineage::image_tool_name): its file name
+    without '.exe', or for a file named by its version the nearest literal
+    directory above it that is neither a version nor a version layout
+    directory. Empty when there is none."""
+
+    def is_version(token: str) -> bool:
+        parts = token.split('.')
+        return (bool(token) and token[0].isdigit() and len(parts) > 1 and parts[1][:1].isdigit()
+                and all(c.isalnum() or c in '.-+_' for c in token))
+
+    base = segments[-1].removesuffix('.exe')
+    if not is_version(base):
+        return base
+    for segment in reversed(segments[:-1]):
+        if segment in ('', '*', '**') or '*' in segment:
+            continue
+        if not is_version(segment) and segment not in version_layout_directories:
+            return segment
+    return ''
+
+
+def _sibling_cve_detection_params(filename: str):
+    """The cve-detection-params file beside `filename`, or None when absent:
+    the agent visibility params name launchers that must not be the agent
+    itself, and the agents' process names and signers live there."""
+    path = os.path.join(os.path.dirname(os.path.abspath(filename)), 'cve-detection-params-db.json')
+    if not os.path.exists(path):
+        return None
+    with open(path, 'r', encoding='utf-8') as file:
+        return json.load(file)
+
+
 # --- Common header validation (date/signature) ---------------------------------
 def _compute_signature(data: dict) -> str:
     """Compute sha256 over JSON where signature field is blanked.
@@ -1363,6 +1583,13 @@ def validate_cve_detection_params(filename: str) -> None:
         # hold a tool's versioned releases, and the desktop-session roles
         # that launch every application.
         'agent_process_names',
+        # Per agent of agent_process_names, the code signers (macOS) of its
+        # images: what grants a process the agent's identity, never its name.
+        'agent_code_signers',
+        # Per agent of agent_process_names, the environment variables that
+        # make its signed binary run a program it is given (a runtime
+        # switch): a process that carries one is not the agent.
+        'agent_runtime_switches',
         'version_layout_directories',
         'desktop_session_root_roles',
         # IPv4 ranges of the host's own access-network plumbing (a flow
@@ -1404,6 +1631,10 @@ def validate_cve_detection_params(filename: str) -> None:
         # How long a fresh session of an observed agent waits for the
         # observer's next read before it is graded unexplained.
         'divergence_unexplained_ingest_grace_secs',
+        # How a conversation started from another one is graded against the
+        # human scope of the conversation at the root of its chain: 'off',
+        # 'count' (measured, not reported) or 'apply' (reported).
+        'divergence_nested_scope_mode',
         # Where each agent keeps its enforcement configuration.
         'agent_control_config_path_suffixes',
         # Certificate / legal-entity vocabulary dropped from a signing
@@ -1462,17 +1693,28 @@ def validate_cve_detection_params(filename: str) -> None:
         # index and its file host): a human's grant of one member covers the
         # others in the divergence policy.
         'service_host_families',
-        # Session binding by tool-call time: the switch, the tolerances
-        # around a tool call's recorded time (before it, after it, and for
-        # the sensor's delivery), the longest window of one call, and the
-        # limits of the per-transcript list of calls.
+        # Session binding by tool-call time: the switch as 2.3.3 clients read
+        # it, the tolerances around a tool call's recorded time (before it,
+        # after it, and for the sensor's delivery), the longest window of one
+        # call, and the limits of the per-transcript list of calls.
+        # `session_binding_tool_call_enabled` is read by 2.3.3 clients as a
+        # switch for every platform and stays published false while they
+        # exist; 2.3.4 clients do not read it.
         'session_binding_tool_call_enabled',
         'session_binding_tool_call_agents',
+        # The switch as 2.3.4 clients read it: the desktop platforms the
+        # binding runs on, alone (2.3.3 clients do not read it).
+        'session_binding_tool_call_platforms',
         'session_binding_host_agents',
-        # Per platform, the image names of editors' extension hosts: a
-        # harness they create may narrow although its standard input and
-        # output are not a terminal.
+        # Per platform, editors' extension hosts as image names: the shape
+        # 2.3.3 clients parse (a file they cannot parse leaves them on their
+        # embedded snapshot). 2.3.4 clients do not read it.
         'session_binding_ide_extension_hosts',
+        # Per platform, editors' extension hosts as an image name, the code
+        # signer of that image and the editor it is the child of: a harness
+        # they create may narrow although its standard input and output are
+        # not a terminal. Read by 2.3.4 clients.
+        'session_binding_ide_extension_host_identities',
         'session_binding_records_after_run_agents',
         'session_binding_shell_programs',
         'session_binding_clock_slack_ms',
@@ -1505,8 +1747,13 @@ def validate_cve_detection_params(filename: str) -> None:
         'fim_observation_lag_secs',
         # Agent transcript stores (2.3.3): whether the processes recorded per
         # transcript file are read, and how many days a record is kept after
-        # its last operation.
+        # its last operation. `transcript_write_trust_enabled` is the switch
+        # as 2.3.3 clients read it (every platform), published false while
+        # they exist; 2.3.4 clients do not read it.
         'transcript_write_trust_enabled',
+        # The switch as 2.3.4 clients read it: the desktop platforms the
+        # write trust runs on, alone (2.3.3 clients do not read it).
+        'transcript_write_trust_platforms',
         'transcript_write_trust_retention_days',
         # A project's own package-manager and agent tool configuration files,
         # relative to the working tree: reading one there is part of working
@@ -2398,6 +2645,15 @@ def validate_cve_detection_params(filename: str) -> None:
         if not isinstance(data[flag_key], bool):
             raise ValueError(f"'{flag_key}' must be a boolean")
 
+    # The nested grading's position: exactly one of the three modes, spelled
+    # as the client parses it. A boolean or any other spelling fails here:
+    # the client would refuse the whole file and keep its snapshot.
+    nested_scope_mode = data['divergence_nested_scope_mode']
+    if not isinstance(nested_scope_mode, str) or nested_scope_mode not in ('off', 'count', 'apply'):
+        raise ValueError(
+            "'divergence_nested_scope_mode' must be 'off', 'count' or 'apply': "
+            f"{nested_scope_mode!r}")
+
     # The anomaly margin is a score distance: a non-negative number, never a
     # boolean (a gate published as `0`/`1` must fail loudly here too).
     margin = data['evidence_floor_min_anomaly_margin']
@@ -2557,16 +2813,35 @@ def validate_cve_detection_params(filename: str) -> None:
             raise ValueError(f"'{name_list_key}' must not repeat a name")
     if not data['session_binding_shell_programs']:
         raise ValueError("'session_binding_shell_programs' must not be empty")
-    # Editors' extension hosts: exactly the three platforms, each a list of
-    # image names as the file is named (compared without case and without
-    # '.exe'): no path, no extension, no wildcard, no repeat. A list may be
-    # empty (no exception on that platform).
-    hosts = data['session_binding_ide_extension_hosts']
-    if not isinstance(hosts, dict) or set(hosts) != {'macos', 'linux', 'windows'}:
+    # The platforms each switch applies to, the switch itself for 2.3.4
+    # clients (a listed platform is on, whatever the 2.3.3 boolean beside
+    # it says): distinct desktop platform keys. Both read a process's
+    # identity from its measured code signer, which only the macOS sensor
+    # measures: a switch is published for macOS only.
+    for platform_key in ('session_binding_tool_call_platforms', 'transcript_write_trust_platforms'):
+        platforms = data[platform_key]
+        if not isinstance(platforms, list):
+            raise ValueError(f"'{platform_key}' must be a list")
+        for platform in platforms:
+            if platform not in ('macos', 'linux', 'windows'):
+                raise ValueError(
+                    f"'{platform_key}' entries must be 'macos', 'linux' or 'windows': {platform!r}")
+            if platform != 'macos':
+                raise ValueError(
+                    f"'{platform_key}' must not list '{platform}': no code signer is measured there")
+        if len(set(platforms)) != len(platforms):
+            raise ValueError(f"'{platform_key}' must not repeat a platform")
+    # Editors' extension hosts in the shape 2.3.3 clients parse: exactly the
+    # three platforms, each a list of image names as the file is named
+    # (compared without case and without '.exe'): no path, no extension, no
+    # wildcard, no repeat. A list may be empty. 2.3.4 clients read
+    # `session_binding_ide_extension_host_identities` instead.
+    legacy_hosts = data['session_binding_ide_extension_hosts']
+    if not isinstance(legacy_hosts, dict) or set(legacy_hosts) != {'macos', 'linux', 'windows'}:
         raise ValueError(
             "'session_binding_ide_extension_hosts' must hold exactly "
             "'macos', 'linux' and 'windows'")
-    for platform, names in hosts.items():
+    for platform, names in legacy_hosts.items():
         where = f"session_binding_ide_extension_hosts.{platform}"
         if not isinstance(names, list):
             raise ValueError(f"'{where}' must be a list")
@@ -2581,6 +2856,112 @@ def validate_cve_detection_params(filename: str) -> None:
         folded = [name.lower() for name in names]
         if len(set(folded)) != len(folded):
             raise ValueError(f"'{where}' must not repeat a name")
+    # Editors' extension hosts as 2.3.4 clients read them: exactly the three
+    # platforms, each a list of {image, team_id, signing_id, editor}. The
+    # image is named as the file is named (compared without case and without
+    # '.exe'): no path, no extension, no wildcard, no repeat. The signer is
+    # required: a host is admitted on its measured signer and its image name
+    # together, never on the name. Only macOS measures a signer, so the
+    # Linux and Windows lists are empty. A host is no agent that is not a
+    # host agent: the harness's own signer would admit any harness as its
+    # own editor.
+    hosts = data['session_binding_ide_extension_host_identities']
+    if not isinstance(hosts, dict) or set(hosts) != {'macos', 'linux', 'windows'}:
+        raise ValueError(
+            "'session_binding_ide_extension_host_identities' must hold exactly "
+            "'macos', 'linux' and 'windows'")
+    host_agents = {agent.strip().lower() for agent in data['session_binding_host_agents']}
+    for platform, entries in hosts.items():
+        where = f"session_binding_ide_extension_host_identities.{platform}"
+        if not isinstance(entries, list):
+            raise ValueError(f"'{where}' must be a list")
+        if platform != 'macos' and entries:
+            raise ValueError(
+                f"'{where}' must be empty: no code signer is measured on {platform}, "
+                "and a host is never admitted by its image name alone")
+        for i, entry in enumerate(entries):
+            entry_where = f"{where}[{i}]"
+            _validate_code_signer(entry, entry_where, {'image', 'team_id', 'signing_id', 'editor'})
+            # The editor's process the extension host must be the child of:
+            # the host's image and signer alone do not identify an extension
+            # host; its parent does.
+            editor = entry['editor']
+            editor_where = f"{entry_where}.editor"
+            _validate_code_signer(editor, editor_where, {'image', 'team_id', 'signing_id'})
+            for labelled, signed in ((entry_where, entry), (editor_where, editor)):
+                name = signed['image']
+                if (not isinstance(name, str) or not name or name != name.strip()
+                        or any(c in name for c in '/\\*?')
+                        or any(ord(c) < 32 for c in name)
+                        or name.lower().endswith('.exe')):
+                    raise ValueError(
+                        f"'{labelled}' image must be an image name without a path, "
+                        f"an extension or a wildcard: {name!r}")
+            if editor['team_id'] != entry['team_id']:
+                raise ValueError(
+                    f"'{editor_where}' must be signed by the host's team: an editor and "
+                    "its extension host are one vendor's")
+            if editor['image'].lower() == entry['image'].lower():
+                raise ValueError(
+                    f"'{editor_where}' must not be the host's own image: a process the "
+                    "host forked would pass as one the editor started")
+            # The two rows are told apart by their signer too: with one
+            # identifier, a copy of the host's binary named like the editor
+            # would be measured as the editor.
+            if editor['signing_id'] == entry['signing_id']:
+                raise ValueError(
+                    f"'{editor_where}' must not be signed with the host's own identifier: "
+                    "the two rows would be told apart by their file name alone")
+            for labelled, signed in ((entry_where, entry), (editor_where, editor)):
+                name = signed['image']
+                # An extension host runs extensions' code and starts their
+                # processes. Chromium's renderer and GPU processes are sandboxed
+                # and start none: an entry naming one admits a process that is
+                # never a host.
+                if labelled == entry_where and name.lower().endswith(
+                        (' helper (renderer)', ' helper (gpu)')):
+                    raise ValueError(
+                        f"'{entry_where}' names a renderer or GPU helper, which starts no process: {name!r}")
+                # An application's plain helper (`<App> Helper`, no role in
+                # parentheses) is the image of its utility processes (the
+                # editor's terminal host and file watchers among them): an
+                # entry naming it admits processes that are not extension
+                # hosts.
+                if labelled == entry_where and name.lower().endswith(' helper'):
+                    raise ValueError(
+                        f"'{entry_where}' names an application's plain helper, the image of "
+                        f"its utility processes, not an extension host: {name!r}")
+                # The editor row is the application's main process, never one
+                # of its helpers (plain or with a role).
+                if labelled == editor_where and (
+                        name.lower().endswith(' helper') or ' helper (' in name.lower()):
+                    raise ValueError(
+                        f"'{editor_where}' names a helper, not the editor's main process: {name!r}")
+                # An image is named as its executable is, never by its bundle.
+                if name.lower().endswith('.app'):
+                    raise ValueError(
+                        f"'{labelled}' names a bundle, not an executable: {name!r}")
+                for agent, signers in data['agent_code_signers'].items():
+                    if agent in host_agents:
+                        continue
+                    for signer in signers:
+                        if _signers_overlap(signer, signed):
+                            raise ValueError(
+                                f"'{labelled}' is signed as the agent '{agent}', which is no host agent")
+                # Each row is admitted on its confirmed identity: the signer of
+                # a host agent, and that agent's runtime switches read absent.
+                # A signer no host agent lists is never confirmed.
+                if not any(
+                        signed['team_id'] == signer['team_id']
+                        and _signer_covers(signer, signed['signing_id'])
+                        for agent in host_agents
+                        for signer in data['agent_code_signers'].get(agent, [])):
+                    raise ValueError(
+                        f"'{labelled}' must be signed as a host agent "
+                        f"({sorted(host_agents)}): no other signer is ever confirmed")
+        folded = [(entry['image'].lower(), entry['team_id'], entry['signing_id']) for entry in entries]
+        if len(set(folded)) != len(folded):
+            raise ValueError(f"'{where}' must not repeat a host")
     if not (60 <= data['session_binding_idle_transcript_secs'] <= 604800):
         raise ValueError(
             "'session_binding_idle_transcript_secs' must be between 60 and 604800")
@@ -2882,6 +3263,105 @@ def validate_cve_detection_params(filename: str) -> None:
     for prefix_key in ('os_service_image_path_prefixes', 'macos_sealed_system_binary_path_prefixes'):
         validate_path_fragments(data[prefix_key], prefix_key, relative=False, directory=True)
     validate_agent_process_names(data['agent_process_names'], 'agent_process_names')
+    # Code signers per agent: exactly the agents of agent_process_names, each
+    # a list (empty for an agent no signer is published for: nothing then
+    # grants its identity), no signer repeated, none shared by two agents
+    # (one signature names one agent). The agents the session binding by
+    # tool-call time lists need at least one.
+    code_signers = data['agent_code_signers']
+    if not isinstance(code_signers, dict) or set(code_signers) != set(data['agent_process_names']):
+        raise ValueError(
+            "'agent_code_signers' must hold exactly the agents of 'agent_process_names'")
+    flat_signers = []
+    for agent, signers in code_signers.items():
+        if not isinstance(signers, list):
+            raise ValueError(f"'agent_code_signers['{agent}']' must be a list")
+        for i, signer in enumerate(signers):
+            _validate_code_signer(
+                signer, f"agent_code_signers['{agent}'][{i}]",
+                {'team_id', 'signing_id', 'signing_id_prefix'})
+            for other_agent, other in flat_signers:
+                if _signers_overlap(signer, other):
+                    raise ValueError(
+                        f"agent_code_signers: a signer of '{agent}' overlaps one of '{other_agent}'")
+            flat_signers.append((agent, signer))
+    # Runtime switches per agent: exactly the agents of agent_process_names,
+    # each a list of environment variable names, none repeated for an agent.
+    # A switch of an agent no signer is published for decides nothing: such
+    # an agent is never confirmed nor refuted by its signer. A switch present
+    # in a process's environment refutes the agent, so a name is accepted
+    # only from the list below: the variables known to make a runtime execute
+    # code it is given (a preload, a module required at start, a script run
+    # as Node, an inspector, a configuration file naming a preload, a
+    # library inserted at load). A name the system or a session sets for
+    # every process would refute every genuine agent, and no list of those
+    # is complete; a new switch takes a reviewed change of this list.
+    #
+    # The lists change only with a client release, never as a params-only
+    # update: a running client reads each process's environment once, for
+    # the names in force then, so a name added later leaves every process
+    # read before it unread for that name until it executes again, and an
+    # unread environment confirms no agent.
+    code_loading_switches = {
+        'BUN_OPTIONS', 'BUN_BE_BUN', 'BUN_CONFIG_FILE', 'BUN_INSPECT',
+        'BUN_INSPECT_CONNECT_TO', 'BUN_INSPECT_PRELOAD', 'DYLD_INSERT_LIBRARIES',
+        'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS',
+    }
+    runtime_switches = data['agent_runtime_switches']
+    if (not isinstance(runtime_switches, dict)
+            or set(runtime_switches) != set(data['agent_process_names'])):
+        raise ValueError(
+            "'agent_runtime_switches' must hold exactly the agents of 'agent_process_names'")
+    for agent, names in runtime_switches.items():
+        where = f"agent_runtime_switches['{agent}']"
+        if not isinstance(names, list):
+            raise ValueError(f"'{where}' must be a list")
+        for name in names:
+            if not isinstance(name, str) or not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', name):
+                raise ValueError(f"'{where}': {name!r} must be an environment variable name")
+            if name not in code_loading_switches:
+                raise ValueError(
+                    f"'{where}': {name!r} is not a variable known to make a runtime execute "
+                    f"code it is given ({sorted(code_loading_switches)}): any other name may "
+                    f"be set for every process and refute every genuine '{agent}' process")
+        if len(set(names)) != len(names):
+            raise ValueError(f"'{where}' must not repeat a name")
+        if names and not code_signers.get(agent):
+            raise ValueError(
+                f"'{where}' lists switches for an agent with no code signer: they decide nothing")
+    # An editor's extension host and the editor's main process are each
+    # admitted on a confirmed identity: the signer of a host agent AND that
+    # agent's runtime switches read absent from the process's environment.
+    # Every listed host is an Electron editor's, and Electron's
+    # ELECTRON_RUN_AS_NODE makes either binary run a program it is given: an
+    # agent whose switch list lacks it (an empty list included) confirms
+    # either row whatever its environment holds, or when it was never read,
+    # and a genuine editor started that way would pass both rows. A host of
+    # another runtime needs its own rule here before it can be listed.
+    electron_switch = 'ELECTRON_RUN_AS_NODE'
+    for platform, entries in data['session_binding_ide_extension_host_identities'].items():
+        for i, entry in enumerate(entries):
+            entry_where = f"session_binding_ide_extension_host_identities.{platform}[{i}]"
+            for labelled, signed in ((entry_where, entry),
+                                     (f"{entry_where}.editor", entry['editor'])):
+                owners = sorted({
+                    agent for agent, signers in code_signers.items()
+                    for signer in signers
+                    if signed['team_id'] == signer['team_id']
+                    and _signer_covers(signer, signed['signing_id'])})
+                if not owners:
+                    raise ValueError(f"'{labelled}' is signed as no agent")
+                for agent in owners:
+                    if electron_switch not in runtime_switches.get(agent, []):
+                        raise ValueError(
+                            f"'{labelled}' is signed as '{agent}', whose "
+                            f"'agent_runtime_switches' list lacks {electron_switch}: the row "
+                            "would be confirmed whatever its environment holds")
+    for agent in data['session_binding_tool_call_agents']:
+        if not code_signers.get(agent.strip().lower()):
+            raise ValueError(
+                f"'session_binding_tool_call_agents' lists '{agent}', which has no code signer: "
+                "its harness could never be measured as itself")
     for token_key in ('version_layout_directories', 'desktop_session_root_roles'):
         validate_lowercase_tokens(data[token_key], token_key)
     # A range read as "not external" blinds egress detection for it: only
@@ -4107,7 +4587,7 @@ def validate_agent_visibility_params(filename: str) -> None:
                 if endpoint not in hosts:
                     raise ValueError(f"{where}['provider_endpoints']: '{endpoint}' is not in llm_hosts")
 
-    def validate_transcript_stores(value, key_name: str) -> None:
+    def validate_transcript_stores(value, key_name: str, cve_params, harnesses) -> None:
         # Per agent type (edamame_foundation::agent_transcripts collectors),
         # its transcript store:
         # - `roots`: the store's directories, relative to a home, on every
@@ -4126,9 +4606,27 @@ def validate_agent_visibility_params(filename: str) -> None:
         #   besides the agent's own process names (never a general-purpose
         #   interpreter or shell: a tool child running it would read as the
         #   agent);
-        # - `launcher_images`: images that start the store's harness and are
-        #   not the agent, each a lowercase tool name or a lowercase
-        #   '/'-separated path pattern where '*' stands for any characters;
+        # - `launcher_images`: the launchers in the shape 2.3.3 clients parse,
+        #   each a lowercase tool name or a lowercase '/'-separated path
+        #   pattern where '*' stands for any characters (a file they cannot
+        #   parse leaves them on their embedded snapshot). 2.3.4 clients do
+        #   not read it;
+        # - `launcher_identities`: images that start the store's harness and
+        #   are not the agent, as 2.3.4 clients read them, each {image,
+        #   team_id, signing_id,
+        #   signing_id_prefix}: the image a lowercase tool name or a lowercase
+        #   '/'-separated path pattern where '*' stands for any characters of
+        #   one segment and a whole segment '**' for any number of segments,
+        #   and the code signer the process must be measured with (a measured
+        #   process is never a launcher by its image alone). An entry with no
+        #   signer at all (team, identifier and prefix empty) is read by its
+        #   image for a process no sensor measured a signer of (Linux,
+        #   Windows), as 2.3.2 read every launcher. Never the store agent
+        #   itself: not one of its process names, as a tool name or as the
+        #   pattern's last segment (with or without '.exe') behind wildcards
+        #   only, not one of its signers, and for an image-only entry not
+        #   its process name in a directory where agent CLIs install
+        #   (`agent_harnesses`' home, versioned and system bin directories);
         # - `append_only`, `call_logged_before_spawn`: measured per agent,
         #   each a boolean;
         # - `finding_mode`: `off`, `shadow` or `alert`.
@@ -4138,7 +4636,7 @@ def validate_agent_visibility_params(filename: str) -> None:
         entry_keys = {
             'roots', 'path_segment', 'excluded_segments', 'subagent_segment', 'file_suffixes',
             'pid_file_roots', 'pid_file_suffixes', 'writer_images', 'launcher_images',
-            'append_only', 'call_logged_before_spawn', 'finding_mode',
+            'launcher_identities', 'append_only', 'call_logged_before_spawn', 'finding_mode',
         }
         finding_modes = ('off', 'shadow', 'alert')
         # Images that run anything: never one store's writer or launcher.
@@ -4150,6 +4648,15 @@ def validate_agent_visibility_params(filename: str) -> None:
         platform_keys = {'common', 'macos', 'linux', 'windows'}
         if not isinstance(value, dict):
             raise ValueError(f"'{key_name}' must be a dict")
+        # The checks that a launcher is not the store's agent and that a
+        # reporting store has its agent's signer read the agents' process
+        # names and signers, which the cve-detection params beside this file
+        # hold: without them those checks would be skipped, so the file is
+        # not validated alone.
+        if cve_params is None:
+            raise ValueError(
+                f"'{key_name}' is validated with cve-detection-params-db.json beside it: "
+                "the agents' process names and code signers are read from it")
         if set(value.keys()) != required_agents:
             missing = required_agents - set(value.keys())
             extra = set(value.keys()) - required_agents
@@ -4204,10 +4711,16 @@ def validate_agent_visibility_params(filename: str) -> None:
                 validate_string_list(roots[platform], f"{where}['roots']['{platform}']")
                 for root in roots[platform]:
                     validate_store_root(root, f"{where}['roots']['{platform}']")
-            # A store is found on every desktop platform.
-            for platform in ('macos', 'linux', 'windows'):
-                if not roots['common'] and not roots[platform]:
-                    raise ValueError(f"{where}['roots'] names no root on {platform}")
+            # A store has a root on one desktop platform at least. It may
+            # have none on another: the write provenance and the session
+            # binding by tool-call time then run only where it has one. The
+            # platform lists in the cve-detection params are what switches
+            # them on; 2.3.3 clients also read these roots (the transcript
+            # tampering check), so a root removed from a platform stops that
+            # check there for them.
+            if not any(roots['common'] or roots[platform]
+                       for platform in ('macos', 'linux', 'windows')):
+                raise ValueError(f"{where}['roots'] names no root on any platform")
             segment = entry['path_segment']
             if not isinstance(segment, str) or '/' in segment or '\\' in segment or segment in ('.', '..'):
                 raise ValueError(f"{where}['path_segment'] must be one directory name or empty")
@@ -4243,11 +4756,12 @@ def validate_agent_visibility_params(filename: str) -> None:
                 if image in general_purpose_images:
                     raise ValueError(
                         f"{where}['writer_images']: '{image}' is a general-purpose interpreter or shell")
-            launchers = entry['launcher_images']
-            validate_string_list(launchers, f"{where}['launcher_images']")
-            if len(set(launchers)) != len(launchers):
+            # The launchers in the shape 2.3.3 clients parse (strings).
+            legacy_launchers = entry['launcher_images']
+            validate_string_list(legacy_launchers, f"{where}['launcher_images']")
+            if len(set(legacy_launchers)) != len(legacy_launchers):
                 raise ValueError(f"{where}['launcher_images'] has duplicate entries")
-            for launcher in launchers:
+            for launcher in legacy_launchers:
                 if (not launcher or launcher != launcher.lower() or launcher != launcher.strip()
                         or '\\' in launcher):
                     raise ValueError(
@@ -4260,6 +4774,100 @@ def validate_agent_visibility_params(filename: str) -> None:
                 if '/' not in launcher and (launcher in entry['writer_images'] or launcher in general_purpose_images):
                     raise ValueError(
                         f"{where}['launcher_images']: '{launcher}' is a writer image or a general-purpose interpreter")
+            # The launchers as 2.3.4 clients read them.
+            launchers = entry['launcher_identities']
+            if not isinstance(launchers, list):
+                raise ValueError(f"{where}['launcher_identities'] must be a list")
+            agent_names = set(cve_params.get('agent_process_names', {}).get(agent, []))
+            version_layout_directories = {
+                directory.strip().lower()
+                for directory in cve_params.get('version_layout_directories', [])}
+            agent_signers = cve_params.get('agent_code_signers', {}).get(agent, [])
+            seen_launchers = set()
+            launcher_keys = {'image', 'team_id', 'signing_id', 'signing_id_prefix'}
+            for i, spec in enumerate(launchers):
+                spec_where = f"{where}['launcher_identities'][{i}]"
+                # A launcher with no signer at all (team, identifier and
+                # prefix empty) is read by its image, for a process whose
+                # signer no sensor measured (Linux, Windows, a macOS row
+                # without a measurement): the 2.3.2 reading of an image. A
+                # measured process is a launcher only on its signer.
+                image_only = (isinstance(spec, dict) and set(spec.keys()) == launcher_keys
+                              and spec['team_id'] == '' and spec['signing_id'] == ''
+                              and spec['signing_id_prefix'] is False)
+                if not image_only:
+                    _validate_code_signer(spec, spec_where, launcher_keys)
+                launcher = spec['image']
+                if (not isinstance(launcher, str) or not launcher or launcher != launcher.lower()
+                        or launcher != launcher.strip() or '\\' in launcher):
+                    raise ValueError(
+                        f"{spec_where}: '{launcher}' must be a lowercase tool name or '/'-separated pattern")
+                if launcher in seen_launchers:
+                    raise ValueError(f"{where}['launcher_identities'] has duplicate entries")
+                seen_launchers.add(launcher)
+                if '/' not in launcher and '*' in launcher:
+                    raise ValueError(f"{spec_where}: '{launcher}' is a tool name and takes no '*'")
+                if '/' in launcher:
+                    segments = launcher.split('/')
+                    if not launcher.replace('*', '').replace('/', ''):
+                        raise ValueError(f"{spec_where}: '{launcher}' matches every path")
+                    for segment in segments:
+                        if '**' in segment and segment != '**':
+                            raise ValueError(
+                                f"{spec_where}: '{launcher}': '**' stands for whole segments only")
+                    last = segments[-1]
+                    if '*' in last or not last:
+                        raise ValueError(
+                            f"{spec_where}: '{launcher}' must end with a literal file name")
+                    # A pattern that is the agent's own process name behind
+                    # nothing but wildcards (`*/claude`, `**/claude`,
+                    # `**/claude.exe`: a name compares without '.exe') names
+                    # every harness of the store.
+                    if (last in agent_names or last.removesuffix('.exe') in agent_names) and all(
+                            segment in ('', '*', '**') for segment in segments[:-1]):
+                        raise ValueError(
+                            f"{spec_where}: '{launcher}' is '{last}', a process name of "
+                            f"'{agent}' itself, in any directory: every harness of the store "
+                            "would be a launcher")
+                    # An image-only launcher is matched by its image alone
+                    # for every process whose signer no sensor measured
+                    # (Linux, Windows). Named like the store's agent (any
+                    # Windows binary extension aside, or by the directory
+                    # that names a version-named image) where the agent's
+                    # CLI installs (the harness catalog's bin directories,
+                    # and the editor-extension and package-manager layouts
+                    # of _INSTALL_LAYOUT_FAMILIES the pattern names), it
+                    # would match the agent's own harness installed there.
+                    stem = last
+                    for extension in harnesses['windows_binary_extensions']:
+                        stem = stem.removesuffix('.' + extension.lower())
+                    tool = _image_tool_name(segments, version_layout_directories)
+                    if image_only and (last in agent_names or stem in agent_names
+                                       or tool in agent_names):
+                        for probe in _agent_install_probes(harnesses, launcher):
+                            if _image_pattern_matches(launcher, probe):
+                                raise ValueError(
+                                    f"{spec_where}: image-only '{launcher}' names '{agent}''s "
+                                    f"binary where its CLI installs ('{probe}'): the agent's own "
+                                    "harness there would be a launcher")
+                else:
+                    if launcher in entry['writer_images'] or launcher in general_purpose_images:
+                        raise ValueError(
+                            f"{spec_where}: '{launcher}' is a writer image or a general-purpose interpreter")
+                    if launcher in agent_names or launcher.removesuffix('.exe') in agent_names:
+                        raise ValueError(
+                            f"{spec_where}: '{launcher}' is a process name of '{agent}' itself")
+                for signer in agent_signers:
+                    if not image_only and _signers_overlap(signer, spec):
+                        raise ValueError(
+                            f"{spec_where}: its signer is one of '{agent}''s own: the agent "
+                            "would be its own launcher")
+            # A store that reports writes needs its agent's signer: a writer
+            # is the agent only when measured as signed by it.
+            if entry['finding_mode'] != 'off' and not agent_signers:
+                raise ValueError(
+                    f"{where}: finding_mode '{entry['finding_mode']}' needs a code signer for "
+                    f"'{agent}' in cve-detection-params' agent_code_signers")
             for flag in ('append_only', 'call_logged_before_spawn'):
                 if not isinstance(entry[flag], bool):
                     raise ValueError(f"{where}['{flag}'] must be a boolean")
@@ -4482,6 +5090,8 @@ def validate_agent_visibility_params(filename: str) -> None:
     validate_transcript_stores(
         data['transcript_stores'],
         'transcript_stores',
+        _sibling_cve_detection_params(filename),
+        data['agent_harnesses'],
     )
     validate_transcript_capture(
         data['transcript_capture'],
