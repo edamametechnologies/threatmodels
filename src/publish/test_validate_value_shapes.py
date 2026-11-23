@@ -120,9 +120,16 @@ class ValueShapeAllowlist(unittest.TestCase):
         for pattern in ["your_*", "*example*", "*_here", "changeme", "*...*"]:
             with self.subTest(pattern=pattern):
                 self.assertIsNone(placeholder_problem(pattern))
+        for pattern in ["*abc*", "abc*", "*abc", "ab"]:
+            with self.subTest(pattern=pattern):
+                self.assertIsNone(placeholder_problem(pattern))
         for pattern, reason in [
             ("*", "wildcards"),
             ("**", "wildcards"),
+            ("*e*", "three characters"),
+            ("*ab*", "three characters"),
+            ("ab*", "three characters"),
+            ("*ab", "three characters"),
             ("a*b", "inside"),
             ("Changeme", "lowercase"),
             ("change me", "blanks"),

@@ -1215,14 +1215,17 @@ def secret_value_shape_problem(shape, window):
 def secret_placeholder_pattern_problem(pattern):
     """Why a `placeholder_values` pattern is refused, or None. A pattern is
     lowercase text with at most a leading and a trailing `*` wildcard, and
-    some text between them: a bare `*` would declare every value a
-    placeholder."""
+    with a wildcard at least three characters of text: a bare `*` or `*e*`
+    would declare (nearly) every value a placeholder."""
     if not isinstance(pattern, str):
         return "must be a string"
     inner = pattern[1:] if pattern.startswith('*') else pattern
     inner = inner[:-1] if inner.endswith('*') else inner
     if not inner:
         return "has no text besides its wildcards"
+    # `*e*` would make nearly every value a placeholder.
+    if inner != pattern and len(inner) < 3:
+        return "has fewer than three characters besides its wildcards"
     if '*' in inner:
         return "has a wildcard inside"
     if inner != inner.lower() or any(c.isspace() for c in inner):
