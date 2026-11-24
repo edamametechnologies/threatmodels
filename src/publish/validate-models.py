@@ -86,6 +86,25 @@ def _image_pattern_matches(pattern: str, path: str) -> bool:
     return segments_match(pattern.split('/'), path.split('/'))
 
 
+def _legacy_image_pattern_matches(pattern: str, path: str) -> bool:
+    """Whether a launcher pattern in the shape 2.3.3 clients read
+    (`launcher_images`: '*' for any characters, '/' included) matches all of
+    `path`, as those clients match it (edamame_core 2.3.3
+    transcript_provenance::glob_matches)."""
+    parts = pattern.split('*')
+    if not path.startswith(parts[0]):
+        return False
+    rest = path[len(parts[0]):]
+    if len(parts) == 1:
+        return rest == ''
+    for piece in parts[1:-1]:
+        at = rest.find(piece)
+        if at < 0:
+            return False
+        rest = rest[at + len(piece):]
+    return len(rest) >= len(parts[-1]) and rest.endswith(parts[-1])
+
+
 # Where an agent CLI's own binary lives besides the harness catalog's bin
 # directories, as layouts relative to a home or absolute ('{h}' a home, '{n}'
 # the file name, '{a}'..'{d}' any one segment). Each family applies to a
@@ -126,7 +145,10 @@ _INSTALL_LAYOUT_FAMILIES = (
            for tail in ('caskroom/{a}/{b}/{n}', 'caskroom/{a}/{b}/{c}/{n}',
                         'cellar/{a}/{b}/bin/{n}', 'cellar/{a}/{b}/{n}'))),
     # npm, pnpm, Yarn and Bun global packages, and their native binaries.
-    ({'node_modules', '.bin', 'npm', 'pnpm', '.npm-global', '.bun', 'yarn'},
+    # A package's own `vendor` directory holds its native binaries (Codex's
+    # `@openai/codex/vendor/<target>/codex/codex`): a pattern written from
+    # that inner part names the family too.
+    ({'node_modules', '.bin', 'npm', 'pnpm', '.npm-global', '.bun', 'yarn', 'vendor'},
      tuple(f"{root}/{tail}"
            for root in ('{h}/.npm-global/lib/node_modules', '{h}/.local/lib/node_modules',
                         '{h}/appdata/roaming/npm/node_modules',
@@ -4711,16 +4733,15 @@ def validate_agent_visibility_params(filename: str) -> None:
                 validate_string_list(roots[platform], f"{where}['roots']['{platform}']")
                 for root in roots[platform]:
                     validate_store_root(root, f"{where}['roots']['{platform}']")
-            # A store has a root on one desktop platform at least. It may
-            # have none on another: the write provenance and the session
-            # binding by tool-call time then run only where it has one. The
-            # platform lists in the cve-detection params are what switches
-            # them on; 2.3.3 clients also read these roots (the transcript
-            # tampering check), so a root removed from a platform stops that
-            # check there for them.
-            if not any(roots['common'] or roots[platform]
-                       for platform in ('macos', 'linux', 'windows')):
-                raise ValueError(f"{where}['roots'] names no root on any platform")
+            # A store is found on every desktop platform. The platform lists
+            # in the cve-detection params switch the write provenance and the
+            # session binding by tool-call time on, so no store needs its
+            # roots narrowed to one platform; and 2.3.3 clients read these
+            # roots for the transcript tampering check on every platform, so
+            # a root removed from one would stop that check there.
+            for platform in ('macos', 'linux', 'windows'):
+                if not roots['common'] and not roots[platform]:
+                    raise ValueError(f"{where}['roots'] names no root on {platform}")
             segment = entry['path_segment']
             if not isinstance(segment, str) or '/' in segment or '\\' in segment or segment in ('.', '..'):
                 raise ValueError(f"{where}['path_segment'] must be one directory name or empty")
@@ -4756,7 +4777,37 @@ def validate_agent_visibility_params(filename: str) -> None:
                 if image in general_purpose_images:
                     raise ValueError(
                         f"{where}['writer_images']: '{image}' is a general-purpose interpreter or shell")
-            # The launchers in the shape 2.3.3 clients parse (strings).
+            agent_names = set(cve_params.get('agent_process_names', {}).get(agent, []))
+            version_layout_directories = {
+                directory.strip().lower()
+                for directory in cve_params.get('version_layout_directories', [])}
+
+            def names_the_agent_where_its_cli_installs(launcher: str, matches=_image_pattern_matches):
+                # An image-only pattern named like the store's agent (any
+                # Windows binary extension aside, or by the directory naming
+                # a version-named image), matched against where the agent's
+                # CLI installs: the harness catalog's bin directories and the
+                # layouts of _INSTALL_LAYOUT_FAMILIES the pattern names. The
+                # probe that matches, or None.
+                segments = launcher.split('/')
+                last = segments[-1]
+                stem = last
+                for extension in harnesses['windows_binary_extensions']:
+                    stem = stem.removesuffix('.' + extension.lower())
+                tool = _image_tool_name(segments, version_layout_directories)
+                if not (last in agent_names or stem in agent_names or tool in agent_names):
+                    return None
+                for probe in _agent_install_probes(harnesses, launcher):
+                    if matches(launcher, probe):
+                        return probe
+                return None
+
+            # The launchers in the shape 2.3.3 clients parse (strings), which
+            # they match by image alone on every platform: a pattern is
+            # probed like an image-only launcher. A tool name keeps the
+            # released rules (the published `openclaw` of the openclaw store
+            # is its agent's own name; 2.3.3's write trust, the one reader,
+            # is published off for good).
             legacy_launchers = entry['launcher_images']
             validate_string_list(legacy_launchers, f"{where}['launcher_images']")
             if len(set(legacy_launchers)) != len(legacy_launchers):
@@ -4774,14 +4825,18 @@ def validate_agent_visibility_params(filename: str) -> None:
                 if '/' not in launcher and (launcher in entry['writer_images'] or launcher in general_purpose_images):
                     raise ValueError(
                         f"{where}['launcher_images']: '{launcher}' is a writer image or a general-purpose interpreter")
+                if '/' in launcher:
+                    probe = names_the_agent_where_its_cli_installs(
+                        launcher, _legacy_image_pattern_matches)
+                    if probe is not None:
+                        raise ValueError(
+                            f"{where}['launcher_images']: '{launcher}' names '{agent}''s binary "
+                            f"where its CLI installs ('{probe}'): read by image alone, the "
+                            "agent's own harness there would be a launcher")
             # The launchers as 2.3.4 clients read them.
             launchers = entry['launcher_identities']
             if not isinstance(launchers, list):
                 raise ValueError(f"{where}['launcher_identities'] must be a list")
-            agent_names = set(cve_params.get('agent_process_names', {}).get(agent, []))
-            version_layout_directories = {
-                directory.strip().lower()
-                for directory in cve_params.get('version_layout_directories', [])}
             agent_signers = cve_params.get('agent_code_signers', {}).get(agent, [])
             seen_launchers = set()
             launcher_keys = {'image', 'team_id', 'signing_id', 'signing_id_prefix'}
@@ -4838,18 +4893,12 @@ def validate_agent_visibility_params(filename: str) -> None:
                     # and the editor-extension and package-manager layouts
                     # of _INSTALL_LAYOUT_FAMILIES the pattern names), it
                     # would match the agent's own harness installed there.
-                    stem = last
-                    for extension in harnesses['windows_binary_extensions']:
-                        stem = stem.removesuffix('.' + extension.lower())
-                    tool = _image_tool_name(segments, version_layout_directories)
-                    if image_only and (last in agent_names or stem in agent_names
-                                       or tool in agent_names):
-                        for probe in _agent_install_probes(harnesses, launcher):
-                            if _image_pattern_matches(launcher, probe):
-                                raise ValueError(
-                                    f"{spec_where}: image-only '{launcher}' names '{agent}''s "
-                                    f"binary where its CLI installs ('{probe}'): the agent's own "
-                                    "harness there would be a launcher")
+                    probe = names_the_agent_where_its_cli_installs(launcher) if image_only else None
+                    if probe is not None:
+                        raise ValueError(
+                            f"{spec_where}: image-only '{launcher}' names '{agent}''s "
+                            f"binary where its CLI installs ('{probe}'): the agent's own "
+                            "harness there would be a launcher")
                 else:
                     if launcher in entry['writer_images'] or launcher in general_purpose_images:
                         raise ValueError(
