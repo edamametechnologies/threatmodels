@@ -4877,6 +4877,13 @@ def validate_agent_visibility_params(filename: str) -> None:
                 if '/' not in launcher and (launcher in entry['writer_images'] or is_general_purpose(launcher)):
                     raise ValueError(
                         f"{where}['launcher_images']: '{launcher}' is a writer image or a general-purpose interpreter")
+                # A path names one file: its last segment is literal, as in
+                # the new field (`*/python*` would otherwise pass the next
+                # rule and name every interpreter).
+                if '/' in launcher and (not launcher.rsplit('/', 1)[-1]
+                                        or '*' in launcher.rsplit('/', 1)[-1]):
+                    raise ValueError(
+                        f"{where}['launcher_images']: '{launcher}' must end with a literal file name")
                 # A path ending in a general-purpose image names every
                 # program that image runs, in that directory or any.
                 if '/' in launcher and is_general_purpose(launcher.rsplit('/', 1)[-1]):
