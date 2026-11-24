@@ -86,6 +86,17 @@ def _image_pattern_matches(pattern: str, path: str) -> bool:
     return segments_match(pattern.split('/'), path.split('/'))
 
 
+def _signer_within(spec: dict, outer: dict) -> bool:
+    """Whether every signature `spec` matches is one `outer` matches."""
+    if spec['team_id'] != outer['team_id']:
+        return False
+    if spec.get('signing_id_prefix', False):
+        ident = spec['signing_id']
+        return outer.get('signing_id_prefix', False) and (
+            ident == outer['signing_id'] or ident.startswith(outer['signing_id'] + '.'))
+    return _signer_covers(outer, spec['signing_id'])
+
+
 def _legacy_image_pattern_matches(pattern: str, path: str) -> bool:
     """Whether a launcher pattern in the shape 2.3.3 clients read
     (`launcher_images`: '*' for any characters, '/' included) matches all of
@@ -4625,9 +4636,11 @@ def validate_agent_visibility_params(filename: str) -> None:
         # - `pid_file_roots` / `pid_file_suffixes`: the directories and
         #   endings of the files that name a harness process;
         # - `writer_images`: tool names of the images that write the store,
-        #   besides the agent's own process names (never a general-purpose
-        #   interpreter or shell: a tool child running it would read as the
-        #   agent);
+        #   besides the agent's own process names: only an image measured
+        #   writing that store (`measured_writer_images` below, none so far),
+        #   and never a general-purpose interpreter, shell or program runner
+        #   (a general-purpose interpreter, shell or runner is not a store
+        #   writer);
         # - `launcher_images`: the launchers in the shape 2.3.3 clients parse,
         #   each a lowercase tool name or a lowercase '/'-separated path
         #   pattern where '*' stands for any characters (a file they cannot
@@ -4661,12 +4674,46 @@ def validate_agent_visibility_params(filename: str) -> None:
             'launcher_identities', 'append_only', 'call_logged_before_spawn', 'finding_mode',
         }
         finding_modes = ('off', 'shadow', 'alert')
-        # Images that run anything: never one store's writer or launcher.
+        # Images that run anything they are given: never one store's writer
+        # or launcher. Interpreters and shells, versioned interpreters
+        # (`python3.12`, `pypy3`, `node22`), package runners, and programs
+        # that run another program (`xargs`, `nohup`, `timeout`, `busybox`,
+        # a terminal multiplexer, the Windows script and library hosts).
         general_purpose_images = {
             'bash', 'sh', 'zsh', 'dash', 'fish', 'ksh', 'csh', 'tcsh', 'pwsh', 'powershell', 'cmd',
             'node', 'nodejs', 'deno', 'bun', 'python', 'python3', 'pythonw', 'ruby', 'perl', 'php',
             'java', 'dotnet', 'osascript', 'env', 'sudo',
+            'pypy', 'pypy3', 'lua', 'luajit', 'tclsh', 'wish', 'rscript', 'julia', 'swift', 'go',
+            'npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bunx', 'uv', 'uvx', 'pipx', 'tsx', 'ts-node',
+            'xargs', 'nohup', 'timeout', 'nice', 'stdbuf', 'script', 'busybox', 'doas', 'su',
+            'tmux', 'screen', 'expect', 'watch', 'parallel', 'launchctl', 'open', 'systemd-run',
+            'cscript', 'wscript', 'mshta', 'rundll32', 'regsvr32', 'wsl', 'conhost', 'start',
+            'py', 'pyw', 'ipython', 'irb', 'nu', 'xonsh', 'pwsh-preview',
+            'xcrun', 'arch', 'caffeinate', 'sandbox-exec', 'taskpolicy', 'setsid', 'flock',
+            'make', 'just', 'mise', 'poetry', 'conda', 'direnv', 'nix', 'nix-shell',
+            'lldb', 'gdb', 'strace', 'dtruss', 'ltrace',
         }
+        # A versioned interpreter, with a build suffix (`python3.12t`,
+        # `python3.13-intel64`) or not.
+        versioned_interpreter = re.compile(
+            r'(python|pythonw|pypy|ruby|perl|php|lua|node|nodejs|deno|bun|tclsh|java)'
+            r'[0-9]+(\.[0-9]+)*(t|-[a-z0-9_]+)?')
+
+        def is_general_purpose(image: str) -> bool:
+            name = image.removesuffix('.exe')
+            return name in general_purpose_images or bool(versioned_interpreter.fullmatch(name))
+
+        # The agents whose own application starts a store's harness as its
+        # launcher: a launcher signed as any other agent's process is
+        # refused (the Claude desktop application starts Claude Code), and so
+        # is one signed with an agent's team but not as one of these agents.
+        launcher_host_agents = {'claude_code': {'claude_desktop'}}
+
+        # Writer images measured writing a store, per agent: an image here is
+        # one the lab saw write that store, by process instance, on each
+        # platform the store has roots on. None so far: every store's
+        # writer is its agent's own process.
+        measured_writer_images = {agent: set() for agent in required_agents}
         platform_keys = {'common', 'macos', 'linux', 'windows'}
         if not isinstance(value, dict):
             raise ValueError(f"'{key_name}' must be a dict")
@@ -4774,9 +4821,14 @@ def validate_agent_visibility_params(filename: str) -> None:
                 if (not image or image != image.lower() or image != image.strip()
                         or '/' in image or '\\' in image):
                     raise ValueError(f"{where}['writer_images']: '{image}' must be a lowercase tool name")
-                if image in general_purpose_images:
+                if is_general_purpose(image):
                     raise ValueError(
-                        f"{where}['writer_images']: '{image}' is a general-purpose interpreter or shell")
+                        f"{where}['writer_images']: '{image}' is a general-purpose interpreter, "
+                        "shell or program runner")
+                if image not in measured_writer_images[agent]:
+                    raise ValueError(
+                        f"{where}['writer_images']: '{image}' was not measured writing the "
+                        f"'{agent}' store (measured_writer_images)")
             agent_names = set(cve_params.get('agent_process_names', {}).get(agent, []))
             version_layout_directories = {
                 directory.strip().lower()
@@ -4822,9 +4874,15 @@ def validate_agent_visibility_params(filename: str) -> None:
                         f"{where}['launcher_images']: '{launcher}' is a tool name and takes no '*'")
                 if '/' in launcher and not launcher.replace('*', '').replace('/', ''):
                     raise ValueError(f"{where}['launcher_images']: '{launcher}' matches every path")
-                if '/' not in launcher and (launcher in entry['writer_images'] or launcher in general_purpose_images):
+                if '/' not in launcher and (launcher in entry['writer_images'] or is_general_purpose(launcher)):
                     raise ValueError(
                         f"{where}['launcher_images']: '{launcher}' is a writer image or a general-purpose interpreter")
+                # A path ending in a general-purpose image names every
+                # program that image runs, in that directory or any.
+                if '/' in launcher and is_general_purpose(launcher.rsplit('/', 1)[-1]):
+                    raise ValueError(
+                        f"{where}['launcher_images']: '{launcher}' ends in a general-purpose "
+                        "interpreter, shell or program runner")
                 if '/' in launcher:
                     probe = names_the_agent_where_its_cli_installs(
                         launcher, _legacy_image_pattern_matches)
@@ -4874,6 +4932,12 @@ def validate_agent_visibility_params(filename: str) -> None:
                     if '*' in last or not last:
                         raise ValueError(
                             f"{spec_where}: '{launcher}' must end with a literal file name")
+                    # A path ending in a general-purpose image names every
+                    # program that image runs, in that directory or any.
+                    if is_general_purpose(last):
+                        raise ValueError(
+                            f"{spec_where}: '{launcher}' ends in '{last}', a general-purpose "
+                            "interpreter, shell or program runner")
                     # A pattern that is the agent's own process name behind
                     # nothing but wildcards (`*/claude`, `**/claude`,
                     # `**/claude.exe`: a name compares without '.exe') names
@@ -4900,7 +4964,7 @@ def validate_agent_visibility_params(filename: str) -> None:
                             f"binary where its CLI installs ('{probe}'): the agent's own "
                             "harness there would be a launcher")
                 else:
-                    if launcher in entry['writer_images'] or launcher in general_purpose_images:
+                    if launcher in entry['writer_images'] or is_general_purpose(launcher):
                         raise ValueError(
                             f"{spec_where}: '{launcher}' is a writer image or a general-purpose interpreter")
                     if launcher in agent_names or launcher.removesuffix('.exe') in agent_names:
@@ -4911,6 +4975,43 @@ def validate_agent_visibility_params(filename: str) -> None:
                         raise ValueError(
                             f"{spec_where}: its signer is one of '{agent}''s own: the agent "
                             "would be its own launcher")
+                # A launcher signed as another agent's process is that agent:
+                # only the application a store's harness is published to be
+                # started by (launcher_host_agents) may be one.
+                for other, signers in sorted(cve_params.get('agent_code_signers', {}).items()):
+                    if other == agent or image_only:
+                        continue
+                    if other in launcher_host_agents.get(agent, set()):
+                        continue
+                    for signer in signers:
+                        if _signers_overlap(signer, spec):
+                            raise ValueError(
+                                f"{spec_where}: its signer is one of '{other}''s, another agent: "
+                                f"only {sorted(launcher_host_agents.get(agent, set()))} may "
+                                f"start '{agent}''s harness as a launcher")
+                # A launcher signed with the team of another agent's published
+                # signer, or, where the store names agents that start its
+                # harness (launcher_host_agents), with any agent's team (the
+                # store's own included), carries the published signer of one
+                # of those agents. Otherwise a process it matches can be
+                # measured with that team and an identifier no agent's list
+                # carries, neither confirmed nor refuted as an agent, while
+                # being the launcher, the store's agent under neither reading.
+                if not image_only:
+                    all_signers = cve_params.get('agent_code_signers', {})
+                    hosts = launcher_host_agents.get(agent, set())
+                    governed_teams = {signer['team_id'] for other, signers in all_signers.items()
+                                      if other != agent for signer in signers}
+                    if hosts:
+                        governed_teams |= {signer['team_id'] for signer in agent_signers}
+                    host_signers = [signer for other in sorted(hosts)
+                                    for signer in all_signers.get(other, [])]
+                    if spec['team_id'] in governed_teams and not any(
+                            _signer_within(spec, host) for host in host_signers):
+                        raise ValueError(
+                            f"{spec_where}: signed with team '{spec['team_id']}', an agent's, "
+                            f"but not with the published signer of an agent that starts "
+                            f"'{agent}''s harness ({sorted(hosts)})")
             # A store that reports writes needs its agent's signer: a writer
             # is the agent only when measured as signed by it.
             if entry['finding_mode'] != 'off' and not agent_signers:
