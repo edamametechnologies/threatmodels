@@ -6,6 +6,9 @@
 # Validation ruleset requires a code owner's review for such a change.
 # This file is under .github/ too, so it is owned the same way.
 #
-# @OWNER is a placeholder: replace it with the owner's login (or a team)
-# before code-owner review is turned on in the ruleset.
+# @OWNER is a placeholder: replace it with the owner's personal login (or
+# a team of people) before code-owner review is turned on in the ruleset.
+# Never the account that opens the automated pull requests, nor one whose
+# token a workflow holds: it cannot approve the pull requests it opens,
+# and a workflow holding its token could approve the others.
 /.github/ @OWNER
