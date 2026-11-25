@@ -1,0 +1,11 @@
+# Code owners.
+#
+# The required checks of main run the workflow files of the pull request
+# they check, so a change under .github/ can change what a check does, or
+# add a second workflow that reports a check of the same name. The
+# Validation ruleset requires a code owner's review for such a change.
+# This file is under .github/ too, so it is owned the same way.
+#
+# @OWNER is a placeholder: replace it with the owner's login (or a team)
+# before code-owner review is turned on in the ruleset.
+/.github/ @OWNER

@@ -4,22 +4,27 @@ name: Params replay gate
 # model refresh. This check replays a pull request's change to
 # cve-detection-params-db.json, agent-visibility-params-db.json or
 # sensitive-paths-db.json against the detection corpora before it can merge,
-# on two cores: the one the newest edamame_posture release ships, and core
-# main. It fails when a changed file does not parse on one of them, when an
-# attack the corpora record stops alerting, when a recorded false positive
-# that the published files keep quiet starts alerting, or when a changed
-# file cannot be replayed on one of them at all.
+# on three cores: the one the newest posture release ships, the best estimate
+# of the one the newest app release ships, and the current core. It fails
+# when a changed file does not parse on one of them, when a recorded attack
+# stops alerting, when a recorded false positive that the published files
+# keep quiet starts alerting, or when a change cannot be replayed on one of
+# them (a key read only outside the replays, another operating system's
+# section of a per-OS list, a file no replay of that core takes).
 #
-# The replay itself runs in the edamame_core repository (its workflow
+# The replay runs in the edamame_core repository (its workflow
 # params_replay.yml, one run per core), where the corpora and the detector
-# live; this job starts both runs, waits for them, and reports their result.
-# What it prints comes from the runs' public summaries: entry ids, outcome
-# classes and counts. The detailed result is in the edamame_core runs.
+# live; this job starts the runs, checks that each answer comes from that
+# workflow on its main branch for this very request, waits, and reports
+# verdicts and counts. It names no corpus entry; the details are in the
+# edamame_core runs it links.
 #
 # `params-replay` is meant to be a required status check on main (Validation
 # ruleset). A required check must report on every pull request, so this
 # workflow has no `paths:` filter: a pull request that changes no params file
-# passes in about a minute.
+# passes in about a minute. The workflow that produces the check is part of
+# the pull request it checks, so .github/ is owned by code owners
+# (.github/CODEOWNERS) and the ruleset requires their review.
 #
 # A pull request from a fork gets no secrets, so the replay cannot be
 # started from it: the check fails when such a pull request changes a params
@@ -46,10 +51,14 @@ concurrency:
 
 permissions:
   contents: read
+  checks: read
+  actions: read
 
 env:
   CORE_REPOSITORY: edamametechnologies/edamame_core
   CORE_WORKFLOW: params_replay.yml
+  CORE_WORKFLOW_PATH: .github/workflows/params_replay.yml
+  GATE_WORKFLOW_PATH: .github/workflows/params_replay_gate.yml
 
 jobs:
   # The job id is the status check context: keep it `params-replay`.
@@ -59,6 +68,7 @@ jobs:
     timeout-minutes: 150
     env:
       FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      LEGS: release app main
     steps:
       # Starts and reads runs of the internal edamame_core repository: the
       # wait probes it with the token those calls use (the organization IP
@@ -140,7 +150,7 @@ jobs:
           echo "::error::This pull request comes from a fork and changes a detection params file. The replay gate needs this repository's secrets, which a fork's pull request does not get. Push the change to a branch of this repository and open the pull request from there."
           exit 1
 
-      - name: Start both legs in edamame_core
+      - name: Start the legs in edamame_core
         id: dispatch
         if: env.FORK != 'true' && steps.scope.outputs.changed != ''
         shell: bash
@@ -150,146 +160,202 @@ jobs:
           BASELINE: ${{ steps.scope.outputs.baseline }}
         run: |
           set -euo pipefail
-          for leg in release main; do
+          for leg in $LEGS; do
             request="tm-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${leg}"
             gh workflow run "$CORE_WORKFLOW" -R "$CORE_REPOSITORY" --ref main \
               -f leg="$leg" -f candidate_ref="$CANDIDATE" -f baseline_ref="$BASELINE" -f request_id="$request"
-            echo "${leg}_request=$request" >> "$GITHUB_OUTPUT"
             echo "started the $leg leg ($request)"
           done
 
-      # Finds each run by its request id (its run name), then waits for it.
-      - name: Wait for both legs
+      # Finds each run by its request id, checks it is the gate's workflow
+      # on main, dispatched, then waits for it.
+      - name: Wait for the legs
         id: wait
         if: steps.dispatch.outcome == 'success'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.DEV_GITHUB_TOKEN }}
-          RELEASE_REQUEST: ${{ steps.dispatch.outputs.release_request }}
-          MAIN_REQUEST: ${{ steps.dispatch.outputs.main_request }}
         run: |
           set -euo pipefail
+          mkdir -p gate
           find_run() {
             local request="$1" id=""
             for _ in $(seq 1 40); do
               id=$(gh run list -R "$CORE_REPOSITORY" --workflow "$CORE_WORKFLOW" --event workflow_dispatch \
-                     --limit 50 --json databaseId,displayTitle \
+                     --branch main --limit 50 --json databaseId,displayTitle \
                      --jq ".[] | select(.displayTitle | endswith(\" $request\")) | .databaseId" | head -n 1)
               [[ -n "$id" ]] && { echo "$id"; return 0; }
               sleep 15
             done
             return 1
           }
-          mkdir -p gate
-          release_run=$(find_run "$RELEASE_REQUEST") || { echo "::error::the release leg's run did not appear in $CORE_REPOSITORY"; exit 1; }
-          echo "$release_run" >> gate/runs.txt
-          main_run=$(find_run "$MAIN_REQUEST") || { echo "::error::the main leg's run did not appear in $CORE_REPOSITORY"; exit 1; }
-          echo "$main_run" >> gate/runs.txt
-          { echo "release_run=$release_run"; echo "main_run=$main_run"; } >> "$GITHUB_OUTPUT"
-          echo "release leg: run $release_run; main leg: run $main_run"
-          for run in "$release_run" "$main_run"; do
+          for leg in $LEGS; do
+            request="tm-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${leg}"
+            run=$(find_run "$request") || { echo "::error::the $leg leg's run did not appear in $CORE_REPOSITORY"; exit 1; }
+            [[ "$run" =~ ^[0-9]+$ ]] || { echo "::error::unexpected run id for the $leg leg"; exit 1; }
+            echo "$run" >> gate/runs.txt
+            echo "$run" > "gate/$leg.run"
+            # The answer must come from the gate's workflow file on main, from
+            # a dispatch: anything else could be a modified workflow.
+            read -r path branch event < <(gh api "repos/$CORE_REPOSITORY/actions/runs/$run" --jq '"\(.path) \(.head_branch) \(.event)"')
+            if [[ "$path" != "$CORE_WORKFLOW_PATH" || "$branch" != "main" || "$event" != "workflow_dispatch" ]]; then
+              echo "::error::the $leg leg's run $run is not a dispatch of $CORE_WORKFLOW_PATH on main ($path, $branch, $event)"
+              exit 1
+            fi
+            echo "${leg}_run=$run" >> "$GITHUB_OUTPUT"
+            echo "$leg leg: run $run"
+          done
+          for leg in $LEGS; do
+            run=$(cat "gate/$leg.run")
             while :; do
               status=$(gh run view "$run" -R "$CORE_REPOSITORY" --json status --jq .status)
               [[ "$status" == "completed" ]] && break
               sleep 30
             done
-          done
-          for leg in release main; do
-            var="${leg}_run"
-            conclusion=$(gh run view "${!var}" -R "$CORE_REPOSITORY" --json conclusion --jq .conclusion)
+            conclusion=$(gh run view "$run" -R "$CORE_REPOSITORY" --json conclusion --jq .conclusion)
             echo "${leg}_conclusion=$conclusion" >> "$GITHUB_OUTPUT"
             mkdir -p "gate/$leg"
-            gh run download "${!var}" -R "$CORE_REPOSITORY" -n "params-replay-public-$leg" -D "gate/$leg" \
+            gh run download "$run" -R "$CORE_REPOSITORY" -n "params-replay-public-$leg" -D "gate/$leg" \
               || echo "the $leg leg left no public summary"
           done
 
+      # Verdicts and counts only: no entry is named. A leg passes when its
+      # summary is for this request (leg, candidate, baseline) and its verdict
+      # is pass, ungraded or same_as_release with a successful run; every
+      # changed file must be graded on at least one leg.
       - name: Report
         if: steps.dispatch.outcome == 'success' && !cancelled()
         shell: python3 {0}
         env:
+          CHANGED: ${{ steps.scope.outputs.changed }}
+          CANDIDATE: ${{ steps.scope.outputs.candidate }}
+          BASELINE: ${{ steps.scope.outputs.baseline }}
           RELEASE_CONCLUSION: ${{ steps.wait.outputs.release_conclusion }}
+          APP_CONCLUSION: ${{ steps.wait.outputs.app_conclusion }}
           MAIN_CONCLUSION: ${{ steps.wait.outputs.main_conclusion }}
           RELEASE_RUN: ${{ steps.wait.outputs.release_run }}
+          APP_RUN: ${{ steps.wait.outputs.app_run }}
           MAIN_RUN: ${{ steps.wait.outputs.main_run }}
         run: |
-          import json, os, sys
+          import json, os, re, sys
           from pathlib import Path
 
+          def safe(value):
+              # One line, no control characters, never a workflow command.
+              text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(value)).strip()
+              return ("  " + text) if text.startswith("::") else text
+
           KINDS = {
-              "parse_error": "does not parse on this core",
-              "not_covered": "cannot be replayed on this core",
-              "attack_lost": "attack entry no longer alerts as recorded",
-              "guard_lost": "attack kept beside a false positive is lost",
-              "fp_raised": "false positive the published files keep quiet alerts",
-              "fp_changed": "false positive's recorded finding is gone",
-              "divergence_regressed": "divergence entry no longer holds",
-              "test_regressed": "replay test fails with the candidate",
-              "replay_incomplete": "replay did not complete",
-              "test_not_run": "replay test did not run",
+              "attack_lost": "attack entries that no longer alert as recorded",
+              "guard_lost": "attacks kept beside a false positive that are lost",
+              "fp_raised": "false positives the published files keep quiet that alert",
+              "fp_changed": "false positives whose recorded finding is gone",
+              "divergence_regressed": "divergence entries that no longer hold",
+              "test_regressed": "replay tests that fail with the change",
+              "regression_unstable": "regressions the repeat did not show again",
+              "replay_incomplete": "replays that did not complete",
+              "test_not_run": "replay tests that did not run",
           }
-
-          def name(item):
-              if item.get("file"):
-                  text = item["file"]
-                  if item.get("message"):
-                      text += f": {item['message']}"
-                  return text
-              if item.get("test"):
-                  return f"{item.get('binary', '')}::{item['test']}"
-              text = item.get("id") or item.get("corpus", "")
-              if item.get("platform"):
-                  text += f" ({item['platform']})"
-              if item.get("ref"):
-                  text += f" #{item['ref']}"
-              if item.get("pass"):
-                  text += f" [{item['pass']}]"
-              return text
-
+          PASSING = {"pass", "ungraded", "same_as_release"}
+          changed = [c for c in os.environ.get("CHANGED", "").split(",") if c]
           lines = ["## Params replay gate", ""]
           ok = True
-          for leg in ("release", "main"):
+          graded = set()
+          for leg in ("release", "app", "main"):
               conclusion = os.environ.get(f"{leg.upper()}_CONCLUSION", "")
               run = os.environ.get(f"{leg.upper()}_RUN", "")
+              link = f"https://github.com/{os.environ['CORE_REPOSITORY']}/actions/runs/{run}" if run.isdigit() else "unknown run"
               path = Path("gate") / leg / "public-summary.json"
               if not path.is_file():
                   ok = False
-                  lines += [f"### {leg}: no result", "",
-                            f"edamame_core run {run} ended `{conclusion or 'unknown'}` without a summary.", ""]
+                  lines += [f"### {leg}: no result", "", f"The edamame_core run ({link}) ended `{safe(conclusion) or 'unknown'}` without a summary.", ""]
                   continue
               summary = json.loads(path.read_text())
-              verdict = summary.get("verdict", "unknown")
+              verdict = safe(summary.get("verdict", "unknown"))
               core = summary.get("core", {})
+              problems = []
+              if summary.get("schema") != 2 or summary.get("leg") != leg:
+                  problems.append("the summary is not this leg's")
+              if summary.get("run_id") and str(summary.get("run_id")) != run:
+                  problems.append("the summary is from another run")
+              if verdict != "same_as_release" and (summary.get("candidate") != os.environ["CANDIDATE"] or summary.get("baseline") != os.environ["BASELINE"]):
+                  problems.append("the summary graded other commits than this change's")
               lines += [f"### {leg}: {verdict.upper()}", "",
-                        f"Core: {core.get('label', '')} (`{core.get('sha', '')[:12]}`); "
-                        f"changed: {', '.join(summary.get('changed', [])) or 'none'}; "
-                        f"edamame_core run {run} (`{conclusion}`).", ""]
-              if verdict != "pass":
+                        f"Core: {safe(core.get('label', ''))} (`{safe(core.get('sha', ''))[:12]}`); "
+                        f"run {link} (`{safe(conclusion)}`).", ""]
+              if problems:
+                  ok = False
+                  lines += [f"- **Not accepted**: {'; '.join(problems)}."]
+              if verdict not in PASSING:
                   ok = False
               elif conclusion != "success":
                   ok = False
-                  lines += ["The replay passed, but its run did not succeed (the runner's own gate, "
-                            "or the infrastructure): see the edamame_core run.", ""]
-              for item in summary.get("blocking", []):
-                  lines.append(f"- **{KINDS.get(item.get('kind'), item.get('kind'))}**: {name(item)}")
-              for key, title in (("pre_existing", "Failing with the published files too (not blocking)"),
-                                 ("fixed", "Fixed by this change"),
-                                 ("unstable", "Not reproducible (not blocking)")):
-                  items = summary.get(key, [])
-                  if items:
-                      lines.append(f"- {title}: {len(items)}: " + ", ".join(name(i) for i in items[:20])
-                                   + (" ..." if len(items) > 20 else ""))
+                  lines.append("- The replay passed, but its run did not succeed (the runner's own gate, "
+                               "or the infrastructure): see the edamame_core run.")
+              if not problems:
+                  graded |= set(summary.get("graded_files", []))
+              for kind, count in sorted(summary.get("blocking", {}).items()):
+                  lines.append(f"- **{count} {KINDS.get(kind, safe(kind))}**")
+              for item in summary.get("files", []):
+                  text = safe(item.get("file", ""))
+                  if item.get("key"):
+                      text += f" `{safe(item['key'])}`"
+                  if item.get("kind") == "parse_error":
+                      text += f" does not parse: {safe(item.get('message', ''))}"
+                  else:
+                      text += f": not graded ({safe(item.get('reason', ''))})"
+                  lines.append(f"- {text}")
+              lines.append(f"- Failing with the published files too (not blocking): {int(summary.get('pre_existing', 0))}; "
+                           f"fixed by this change: {int(summary.get('fixed', 0))}; "
+                           f"unstable on the published side: {int(summary.get('unstable', 0))}.")
               counts = summary.get("counts", {})
               if counts:
                   lines.append("- Replayed: " + ", ".join(
-                      f"{corpus} {c.get('replayed', 0)}" for corpus, c in sorted(counts.items())))
+                      f"{safe(corpus)} {int(c.get('replayed', 0))}" for corpus, c in sorted(counts.items())))
               for note in summary.get("notes", []):
-                  lines.append(f"- {note}")
+                  lines.append(f"- {safe(note)}")
               lines.append("")
+          ungraded = sorted(set(changed) - graded)
+          if ungraded:
+              ok = False
+              lines += ["### No core graded every change", "",
+                        f"- Graded on no core: {', '.join(safe(f) for f in ungraded)}.", ""]
           text = "\n".join(lines) + "\n"
           print(text)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as handle:
               handle.write(text)
           sys.exit(0 if ok else 1)
+
+      # A second check named params-replay from another workflow file would
+      # also answer for this commit. The code-owner review on .github/ is
+      # what stops such a pull request; this step only catches the case
+      # where nothing else changed the gate (a pull request that edits this
+      # file can edit this step too).
+      - name: Refuse a second params-replay check
+        if: env.FORK != 'true' && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          others=()
+          while IFS=$'\t' read -r id url; do
+            [[ -n "$id" ]] || continue
+            run=$(sed -n 's#.*/actions/runs/\([0-9]*\)/.*#\1#p' <<< "$url")
+            [[ -n "$run" && "$run" == "$GITHUB_RUN_ID" ]] && continue
+            path=""
+            [[ -n "$run" ]] && path=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .path)
+            if [[ "$path" != "$GATE_WORKFLOW_PATH" ]]; then
+              others+=("check run $id (${path:-not from a workflow run})")
+            fi
+          done < <(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=params-replay&filter=all&per_page=100" \
+                     --jq '.check_runs[] | [.id, (.details_url // "")] | @tsv')
+          if (( ${#others[@]} )); then
+            echo "::error::Another check named params-replay answers for this commit: ${others[*]}. Only $GATE_WORKFLOW_PATH may produce it."
+            exit 1
+          fi
+          echo "No other params-replay check on $HEAD_SHA."
 
       # A superseded or cancelled check stops the legs it started (the wait
       # records each run as soon as it finds it).
