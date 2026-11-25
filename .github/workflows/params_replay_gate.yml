@@ -221,6 +221,7 @@ jobs:
               "attack_lost": "attack entry no longer alerts as recorded",
               "guard_lost": "attack kept beside a false positive is lost",
               "fp_raised": "false positive the published files keep quiet alerts",
+              "fp_changed": "false positive's recorded finding is gone",
               "divergence_regressed": "divergence entry no longer holds",
               "test_regressed": "replay test fails with the candidate",
               "replay_incomplete": "replay did not complete",
