@@ -302,6 +302,9 @@ jobs:
                       text += f" `{safe(item['key'])}`"
                   if item.get("kind") == "parse_error":
                       text += f" does not parse: {safe(item.get('message', ''))}"
+                  elif item.get("kind") == "entries_skipped":
+                      text += (f": {safe(item.get('count', ''))} entries a client of this core cannot read "
+                               f"and skips ({safe(item.get('class', ''))} list)")
                   else:
                       text += f": not graded ({safe(item.get('reason', ''))})"
                   lines.append(f"- {text}")
