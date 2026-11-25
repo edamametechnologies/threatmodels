@@ -4,13 +4,16 @@ name: Params replay gate
 # model refresh. This check replays a pull request's change to
 # cve-detection-params-db.json, agent-visibility-params-db.json or
 # sensitive-paths-db.json against the detection corpora before it can merge,
-# on three cores: the one the newest posture release ships, the best estimate
-# of the one the newest app release ships, and the current core. It fails
-# when a changed file does not parse on one of them, when a recorded attack
-# stops alerting, when a recorded false positive that the published files
-# keep quiet starts alerting, or when a change cannot be replayed on one of
-# them (a key read only outside the replays, another operating system's
-# section of a per-OS list, a file no replay of that core takes).
+# on three cores: the one the newest posture release ships, the one the
+# newest app release ships (recorded, or estimated for an older release), and
+# the current core. It fails when a changed file does not parse on one of
+# them, when a recorded attack stops alerting, when a recorded false positive
+# that the published files keep quiet starts alerting, when a change cannot
+# be replayed on one of them (a key read only outside the replays, another
+# operating system's section of a per-OS list, a file no replay of that core
+# takes), or when the current core would skip an entry it cannot read. An
+# older core skipping an entry is reported, not blocking: its replay grades
+# what such a client keeps.
 #
 # The replay runs in the edamame_core repository (its workflow
 # params_replay.yml, one run per core), where the corpora and the detector
@@ -308,6 +311,15 @@ jobs:
                   else:
                       text += f": not graded ({safe(item.get('reason', ''))})"
                   lines.append(f"- {text}")
+              # Entries a released client would skip: reported, not blocking
+              # (the main leg fails on them, through `files`).
+              blocking_lists = {(i.get("file"), i.get("key")) for i in summary.get("files", []) if i.get("kind") == "entries_skipped"}
+              for item in summary.get("skipped", []):
+                  if (item.get("file"), item.get("key")) in blocking_lists:
+                      continue
+                  lines.append(f"- {safe(item.get('file', ''))} `{safe(item.get('key', ''))}`: {safe(item.get('count', ''))} "
+                               f"entries this core's clients cannot read and skip ({safe(item.get('class', ''))} list; "
+                               "reported, not blocking on this leg)")
               lines.append(f"- Failing with the published files too (not blocking): {int(summary.get('pre_existing', 0))}; "
                            f"fixed by this change: {int(summary.get('fixed', 0))}; "
                            f"unstable on the published side: {int(summary.get('unstable', 0))}.")
