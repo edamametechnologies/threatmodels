@@ -1,0 +1,319 @@
+name: Params replay gate
+
+# A merged detection params file reaches every released client at its next
+# model refresh. This check replays a pull request's change to
+# cve-detection-params-db.json, agent-visibility-params-db.json or
+# sensitive-paths-db.json against the detection corpora before it can merge,
+# on two cores: the one the newest edamame_posture release ships, and core
+# main. It fails when a changed file does not parse on one of them, when an
+# attack the corpora record stops alerting, when a recorded false positive
+# that the published files keep quiet starts alerting, or when a changed
+# file cannot be replayed on one of them at all.
+#
+# The replay itself runs in the edamame_core repository (its workflow
+# params_replay.yml, one run per core), where the corpora and the detector
+# live; this job starts both runs, waits for them, and reports their result.
+# What it prints comes from the runs' public summaries: entry ids, outcome
+# classes and counts. The detailed result is in the edamame_core runs.
+#
+# `params-replay` is meant to be a required status check on main (Validation
+# ruleset). A required check must report on every pull request, so this
+# workflow has no `paths:` filter: a pull request that changes no params file
+# passes in about a minute.
+#
+# A pull request from a fork gets no secrets, so the replay cannot be
+# started from it: the check fails when such a pull request changes a params
+# file. A maintainer pushes the change to a branch of this repository and
+# opens the pull request from there.
+
+on:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: "Commit or ref holding the candidate params files (default: the dispatched ref)"
+        required: false
+        default: ""
+      baseline_ref:
+        description: "Commit or ref holding the published files"
+        required: false
+        default: "main"
+
+concurrency:
+  group: params-replay-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CORE_REPOSITORY: edamametechnologies/edamame_core
+  CORE_WORKFLOW: params_replay.yml
+
+jobs:
+  # The job id is the status check context: keep it `params-replay`.
+  params-replay:
+    name: params-replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+    steps:
+      # Starts and reads runs of the internal edamame_core repository: the
+      # wait probes it with the token those calls use (the organization IP
+      # allow list admits this runner only once the Hub lists it).
+      - name: Setup EDAMAME Posture
+        if: env.FORK != 'true'
+        uses: edamametechnologies/edamame_posture_action@v1
+        with:
+          edamame_user: ${{ vars.EDAMAME_POSTURE_USER }}
+          edamame_domain: ${{ vars.EDAMAME_POSTURE_DOMAIN }}
+          edamame_pin: ${{ secrets.EDAMAME_POSTURE_PIN }}
+          edamame_id: ${{ github.run_id }}-params-replay
+          network_scan: true
+          auto_whitelist: true
+          auto_whitelist_artifact_name: edamame-auto-whitelist-params-replay
+          auto_remediate: true
+          checkout: true
+          token: ${{ secrets.DEV_GITHUB_TOKEN }}
+          wait_for_api: true
+          wait_repository: edamametechnologies/edamame_core
+          wait_for_https: true
+          packet_capture: true
+          vulnerability_detection: true
+          vulnerability_detection_interval: "60"
+          agentic_mode: analyze
+          agentic_provider: edamame
+          agentic_interval: 600
+        env:
+          EDAMAME_LLM_API_KEY: ${{ secrets.EDAMAME_LLM_API_KEY }}
+
+      # The pull request's merge commit and its first parent (the base), to
+      # see what the merge changes; for a dispatch, the two refs given.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Params files this change touches
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          CANDIDATE_INPUT: ${{ inputs.candidate_ref }}
+          BASELINE_INPUT: ${{ inputs.baseline_ref }}
+        run: |
+          set -euo pipefail
+          ref='^([0-9a-f]{40}|[A-Za-z0-9][A-Za-z0-9._/-]{0,200})$'
+          if [[ "$EVENT" == "pull_request" ]]; then
+            git rev-parse -q --verify 'HEAD^2' >/dev/null || { echo "::error::HEAD is not the pull request's merge commit"; exit 1; }
+            candidate=$(git rev-parse HEAD)
+            baseline=$(git rev-parse 'HEAD^1')
+          else
+            candidate_ref="${CANDIDATE_INPUT:-$GITHUB_SHA}"
+            baseline_ref="${BASELINE_INPUT:-main}"
+            [[ "$candidate_ref" =~ $ref && "$baseline_ref" =~ $ref ]] || { echo "::error::candidate_ref / baseline_ref: a commit or a ref name"; exit 1; }
+            git fetch -q --depth=1 --no-tags origin "$candidate_ref"
+            candidate=$(git rev-parse FETCH_HEAD)
+            git fetch -q --depth=1 --no-tags origin "$baseline_ref"
+            baseline=$(git rev-parse FETCH_HEAD)
+            git fetch -q --no-tags origin "$candidate" "$baseline"
+          fi
+          changed=$(git diff --name-only --no-renames "$baseline" "$candidate" -- \
+            cve-detection-params-db.json agent-visibility-params-db.json sensitive-paths-db.json | paste -sd, -)
+          {
+            echo "candidate=$candidate"
+            echo "baseline=$baseline"
+            echo "changed=$changed"
+          } >> "$GITHUB_OUTPUT"
+          if [[ -n "$changed" ]]; then
+            echo "Detection params changed: $changed (candidate $candidate, published $baseline)"
+          else
+            echo "No detection params file changed: nothing to replay."
+          fi
+
+      - name: Refuse a fork's params change
+        if: env.FORK == 'true' && steps.scope.outputs.changed != ''
+        run: |
+          echo "::error::This pull request comes from a fork and changes a detection params file. The replay gate needs this repository's secrets, which a fork's pull request does not get. Push the change to a branch of this repository and open the pull request from there."
+          exit 1
+
+      - name: Start both legs in edamame_core
+        id: dispatch
+        if: env.FORK != 'true' && steps.scope.outputs.changed != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DEV_GITHUB_TOKEN }}
+          CANDIDATE: ${{ steps.scope.outputs.candidate }}
+          BASELINE: ${{ steps.scope.outputs.baseline }}
+        run: |
+          set -euo pipefail
+          for leg in release main; do
+            request="tm-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${leg}"
+            gh workflow run "$CORE_WORKFLOW" -R "$CORE_REPOSITORY" --ref main \
+              -f leg="$leg" -f candidate_ref="$CANDIDATE" -f baseline_ref="$BASELINE" -f request_id="$request"
+            echo "${leg}_request=$request" >> "$GITHUB_OUTPUT"
+            echo "started the $leg leg ($request)"
+          done
+
+      # Finds each run by its request id (its run name), then waits for it.
+      - name: Wait for both legs
+        id: wait
+        if: steps.dispatch.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DEV_GITHUB_TOKEN }}
+          RELEASE_REQUEST: ${{ steps.dispatch.outputs.release_request }}
+          MAIN_REQUEST: ${{ steps.dispatch.outputs.main_request }}
+        run: |
+          set -euo pipefail
+          find_run() {
+            local request="$1" id=""
+            for _ in $(seq 1 40); do
+              id=$(gh run list -R "$CORE_REPOSITORY" --workflow "$CORE_WORKFLOW" --event workflow_dispatch \
+                     --limit 50 --json databaseId,displayTitle \
+                     --jq ".[] | select(.displayTitle | endswith(\" $request\")) | .databaseId" | head -n 1)
+              [[ -n "$id" ]] && { echo "$id"; return 0; }
+              sleep 15
+            done
+            return 1
+          }
+          mkdir -p gate
+          release_run=$(find_run "$RELEASE_REQUEST") || { echo "::error::the release leg's run did not appear in $CORE_REPOSITORY"; exit 1; }
+          echo "$release_run" >> gate/runs.txt
+          main_run=$(find_run "$MAIN_REQUEST") || { echo "::error::the main leg's run did not appear in $CORE_REPOSITORY"; exit 1; }
+          echo "$main_run" >> gate/runs.txt
+          { echo "release_run=$release_run"; echo "main_run=$main_run"; } >> "$GITHUB_OUTPUT"
+          echo "release leg: run $release_run; main leg: run $main_run"
+          for run in "$release_run" "$main_run"; do
+            while :; do
+              status=$(gh run view "$run" -R "$CORE_REPOSITORY" --json status --jq .status)
+              [[ "$status" == "completed" ]] && break
+              sleep 30
+            done
+          done
+          for leg in release main; do
+            var="${leg}_run"
+            conclusion=$(gh run view "${!var}" -R "$CORE_REPOSITORY" --json conclusion --jq .conclusion)
+            echo "${leg}_conclusion=$conclusion" >> "$GITHUB_OUTPUT"
+            mkdir -p "gate/$leg"
+            gh run download "${!var}" -R "$CORE_REPOSITORY" -n "params-replay-public-$leg" -D "gate/$leg" \
+              || echo "the $leg leg left no public summary"
+          done
+
+      - name: Report
+        if: steps.dispatch.outcome == 'success' && !cancelled()
+        shell: python3 {0}
+        env:
+          RELEASE_CONCLUSION: ${{ steps.wait.outputs.release_conclusion }}
+          MAIN_CONCLUSION: ${{ steps.wait.outputs.main_conclusion }}
+          RELEASE_RUN: ${{ steps.wait.outputs.release_run }}
+          MAIN_RUN: ${{ steps.wait.outputs.main_run }}
+        run: |
+          import json, os, sys
+          from pathlib import Path
+
+          KINDS = {
+              "parse_error": "does not parse on this core",
+              "not_covered": "cannot be replayed on this core",
+              "attack_lost": "attack entry no longer alerts as recorded",
+              "guard_lost": "attack kept beside a false positive is lost",
+              "fp_raised": "false positive the published files keep quiet alerts",
+              "divergence_regressed": "divergence entry no longer holds",
+              "test_regressed": "replay test fails with the candidate",
+              "replay_incomplete": "replay did not complete",
+              "test_not_run": "replay test did not run",
+          }
+
+          def name(item):
+              if item.get("file"):
+                  text = item["file"]
+                  if item.get("message"):
+                      text += f": {item['message']}"
+                  return text
+              if item.get("test"):
+                  return f"{item.get('binary', '')}::{item['test']}"
+              text = item.get("id") or item.get("corpus", "")
+              if item.get("platform"):
+                  text += f" ({item['platform']})"
+              if item.get("ref"):
+                  text += f" #{item['ref']}"
+              if item.get("pass"):
+                  text += f" [{item['pass']}]"
+              return text
+
+          lines = ["## Params replay gate", ""]
+          ok = True
+          for leg in ("release", "main"):
+              conclusion = os.environ.get(f"{leg.upper()}_CONCLUSION", "")
+              run = os.environ.get(f"{leg.upper()}_RUN", "")
+              path = Path("gate") / leg / "public-summary.json"
+              if not path.is_file():
+                  ok = False
+                  lines += [f"### {leg}: no result", "",
+                            f"edamame_core run {run} ended `{conclusion or 'unknown'}` without a summary.", ""]
+                  continue
+              summary = json.loads(path.read_text())
+              verdict = summary.get("verdict", "unknown")
+              core = summary.get("core", {})
+              lines += [f"### {leg}: {verdict.upper()}", "",
+                        f"Core: {core.get('label', '')} (`{core.get('sha', '')[:12]}`); "
+                        f"changed: {', '.join(summary.get('changed', [])) or 'none'}; "
+                        f"edamame_core run {run} (`{conclusion}`).", ""]
+              if verdict != "pass":
+                  ok = False
+              elif conclusion != "success":
+                  ok = False
+                  lines += ["The replay passed, but its run did not succeed (the runner's own gate, "
+                            "or the infrastructure): see the edamame_core run.", ""]
+              for item in summary.get("blocking", []):
+                  lines.append(f"- **{KINDS.get(item.get('kind'), item.get('kind'))}**: {name(item)}")
+              for key, title in (("pre_existing", "Failing with the published files too (not blocking)"),
+                                 ("fixed", "Fixed by this change"),
+                                 ("unstable", "Not reproducible (not blocking)")):
+                  items = summary.get(key, [])
+                  if items:
+                      lines.append(f"- {title}: {len(items)}: " + ", ".join(name(i) for i in items[:20])
+                                   + (" ..." if len(items) > 20 else ""))
+              counts = summary.get("counts", {})
+              if counts:
+                  lines.append("- Replayed: " + ", ".join(
+                      f"{corpus} {c.get('replayed', 0)}" for corpus, c in sorted(counts.items())))
+              for note in summary.get("notes", []):
+                  lines.append(f"- {note}")
+              lines.append("")
+          text = "\n".join(lines) + "\n"
+          print(text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as handle:
+              handle.write(text)
+          sys.exit(0 if ok else 1)
+
+      # A superseded or cancelled check stops the legs it started (the wait
+      # records each run as soon as it finds it).
+      - name: Cancel the legs
+        if: cancelled() && steps.dispatch.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DEV_GITHUB_TOKEN }}
+        run: |
+          [[ -f gate/runs.txt ]] || exit 0
+          while read -r run; do
+            [[ "$run" =~ ^[0-9]+$ ]] && gh run cancel "$run" -R "$CORE_REPOSITORY" || true
+          done < gate/runs.txt
+
+      - name: Check job status before posture dump
+        id: job_status_check
+        if: failure()
+        run: echo "job_was_failing=true" >> "$GITHUB_OUTPUT"
+
+      - name: Dump EDAMAME Posture sessions
+        id: dump_sessions
+        if: always() && env.FORK != 'true'
+        uses: edamametechnologies/edamame_posture_action@v1
+        with:
+          dump_sessions_log: true
+          promote_exceptions: ${{ vars.EDAMAME_AUTO_WHITELIST_PROMOTE_EXCEPTIONS }}
+          dump_vulnerability_findings: true
+          exit_on_vulnerability_findings: true
