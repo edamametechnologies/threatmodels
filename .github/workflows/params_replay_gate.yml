@@ -279,10 +279,12 @@ jobs:
               problems = []
               if summary.get("schema") != 2 or summary.get("leg") != leg:
                   problems.append("the summary is not this leg's")
-              if summary.get("run_id") and str(summary.get("run_id")) != run:
-                  problems.append("the summary is from another run")
-              if verdict != "same_as_release" and (summary.get("candidate") != os.environ["CANDIDATE"] or summary.get("baseline") != os.environ["BASELINE"]):
+              if not summary.get("run_id") or str(summary.get("run_id")) != run:
+                  problems.append("the summary is not from this leg's run")
+              if summary.get("candidate") != os.environ["CANDIDATE"] or summary.get("baseline") != os.environ["BASELINE"]:
                   problems.append("the summary graded other commits than this change's")
+              if verdict == "same_as_release" and leg != "app":
+                  problems.append("only the app leg may defer to the release leg")
               lines += [f"### {leg}: {verdict.upper()}", "",
                         f"Core: {safe(core.get('label', ''))} (`{safe(core.get('sha', ''))[:12]}`); "
                         f"run {link} (`{safe(conclusion)}`).", ""]
@@ -303,7 +305,10 @@ jobs:
                   text = safe(item.get("file", ""))
                   if item.get("key"):
                       text += f" `{safe(item['key'])}`"
-                  if item.get("kind") == "parse_error":
+                  if item.get("kind") == "parse_error" and item.get("pre_existing"):
+                      text += (f" is refused by this core before and after the change: {safe(item.get('message', ''))} "
+                               "(pre-existing, not blocking; graded on another leg)")
+                  elif item.get("kind") == "parse_error":
                       text += f" does not parse: {safe(item.get('message', ''))}"
                   elif item.get("kind") == "entries_skipped":
                       text += (f": {safe(item.get('count', ''))} entries a client of this core cannot read "
