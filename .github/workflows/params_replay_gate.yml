@@ -295,7 +295,7 @@ jobs:
               if not problems:
                   graded |= set(summary.get("graded_files", []))
               for kind, count in sorted(summary.get("blocking", {}).items()):
-                  lines.append(f"- **{count} {KINDS.get(kind, safe(kind))}**")
+                  lines.append(f"- **{safe(count)} {KINDS.get(kind, safe(kind))}**")
               for item in summary.get("files", []):
                   text = safe(item.get("file", ""))
                   if item.get("key"):
