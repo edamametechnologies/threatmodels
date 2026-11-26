@@ -3503,11 +3503,23 @@ def validate_cve_detection_params(filename: str) -> None:
     # (`<prefix>_<timestamp>.log`) and of a package log's index
     # (`<prefix>_<timestamp>_<index>_<package>.log`), and the
     # delete-on-reboot marker's prefix and suffix (`<prefix><hex><suffix>`).
+    # The per-invocation folder's name is a GUID between `folder_prefix` and
+    # `folder_suffix`; `engine_directories` are the staging directories that
+    # hold copies of the bundle's engine; `executable_extensions` are the
+    # file extensions of programs a layout could start; the file monitor
+    # hashes such a file in an engine directory up to
+    # `executable_hash_max_bytes`, looking at it `executable_hash_looks`
+    # times, `executable_hash_look_interval_ms` apart, and a reader waits
+    # `executable_hash_read_slack_ms` more before it reads a hash as missing.
     burn = data['wix_burn_layout']
     validate_exact_keys(burn, 'wix_burn_layout', {
         'staging_directories', 'log_extension', 'elevated_log_suffix',
         'log_timestamp_digits', 'package_log_index_digits',
         'delete_on_reboot_prefix', 'delete_on_reboot_suffix',
+        'folder_prefix', 'folder_suffix', 'engine_directories',
+        'executable_extensions', 'executable_hash_max_bytes',
+        'executable_hash_looks', 'executable_hash_look_interval_ms',
+        'executable_hash_read_slack_ms', 'os_program_roots',
     })
     if not burn['staging_directories']:
         raise ValueError("wix_burn_layout['staging_directories'] must be non-empty")
@@ -3531,6 +3543,88 @@ def validate_cve_detection_params(filename: str) -> None:
         value = burn[key]
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError(f"wix_burn_layout['{key}'] must be a positive integer")
+    for key in ('folder_prefix', 'folder_suffix'):
+        value = burn[key]
+        # An empty wrapper would let a bare GUID folder pass as a layout
+        # folder; a separator or a hex digit would make the name ambiguous.
+        if (not isinstance(value, str) or not value or value != value.strip()
+                or value != value.lower() or '/' in value or '\\' in value
+                or any(c in '0123456789abcdef-' for c in value)):
+            raise ValueError(
+                f"wix_burn_layout['{key}'] must be a non-empty lowercase string without "
+                f"separators, hex digits or '-'; got '{value}'"
+            )
+    if not burn['engine_directories']:
+        raise ValueError("wix_burn_layout['engine_directories'] must be non-empty")
+    validate_lowercase_tokens(burn['engine_directories'], "wix_burn_layout['engine_directories']")
+    for i, directory in enumerate(burn['engine_directories']):
+        if directory not in burn['staging_directories']:
+            raise ValueError(
+                f"wix_burn_layout['engine_directories'][{i}] must be one of the staging "
+                f"directories; got '{directory}'"
+            )
+    if len(set(burn['engine_directories'])) != len(burn['engine_directories']):
+        raise ValueError("wix_burn_layout['engine_directories'] has duplicates")
+    if not burn['executable_extensions']:
+        raise ValueError("wix_burn_layout['executable_extensions'] must be non-empty")
+    validate_lowercase_tokens(burn['executable_extensions'], "wix_burn_layout['executable_extensions']")
+    for i, extension in enumerate(burn['executable_extensions']):
+        if (not extension.startswith('.') or len(extension) < 2 or '.' in extension[1:]
+                or '/' in extension or '\\' in extension):
+            raise ValueError(
+                f"wix_burn_layout['executable_extensions'][{i}] must be one file extension "
+                f"starting with '.'; got '{extension}'"
+            )
+    if '.exe' not in burn['executable_extensions']:
+        raise ValueError("wix_burn_layout['executable_extensions'] must name '.exe'")
+    if len(set(burn['executable_extensions'])) != len(burn['executable_extensions']):
+        raise ValueError("wix_burn_layout['executable_extensions'] has duplicates")
+    # The file monitor hashes an executable written in an engine directory,
+    # and its writer's image, up to this many bytes each: a bounded read.
+    bound = burn['executable_hash_max_bytes']
+    if isinstance(bound, bool) or not isinstance(bound, int) or not 1 <= bound <= 1024 * 1024 * 1024:
+        raise ValueError(
+            "wix_burn_layout['executable_hash_max_bytes'] must be an integer between 1 and "
+            f"1073741824; got {bound!r}"
+        )
+    # The measurement's budget: how many times the file monitor looks at such
+    # a write, how far apart, and how much longer a reader waits. Bounded: a
+    # write is graded within a minute and a half whatever the values.
+    for key, low, high in (
+        ('executable_hash_looks', 1, 120),
+        ('executable_hash_look_interval_ms', 50, 10000),
+        ('executable_hash_read_slack_ms', 0, 30000),
+    ):
+        value = burn[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(
+                f"wix_burn_layout['{key}'] must be an integer between {low} and {high}; got {value!r}"
+            )
+    if burn['executable_hash_looks'] * burn['executable_hash_look_interval_ms'] > 60000:
+        raise ValueError(
+            "wix_burn_layout['executable_hash_looks'] times 'executable_hash_look_interval_ms' "
+            "must not exceed 60000 ms"
+        )
+    # The OS's own program directories, from the root of a drive: a program
+    # below one is never a bundle or its engine. Each is a directory below
+    # the drive's root, lowercase with '/' separators ('/windows/'); the
+    # root itself, a drive letter or a relative entry would name programs
+    # that are not the OS's, or none.
+    roots = burn['os_program_roots']
+    if not isinstance(roots, list) or not roots:
+        raise ValueError("wix_burn_layout['os_program_roots'] must be a non-empty list")
+    validate_lowercase_tokens(roots, "wix_burn_layout['os_program_roots']")
+    for i, root in enumerate(roots):
+        segments = root.split('/')
+        if (not root.startswith('/') or not root.endswith('/') or len(root) < 3
+                or '\\' in root or ':' in root
+                or any(segment in ('', '.', '..') for segment in segments[1:-1])):
+            raise ValueError(
+                f"wix_burn_layout['os_program_roots'][{i}] must be a directory below a drive's "
+                f"root, such as '/windows/'; got '{root}'"
+            )
+    if len(set(roots)) != len(roots):
+        raise ValueError("wix_burn_layout['os_program_roots'] has duplicates")
 
     # The per-process destination history. Units: `*_days` are UTC days,
     # `*_hours` hours, `*_minutes` minutes, `*_percent` a share between 50

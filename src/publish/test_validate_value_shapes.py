@@ -6,9 +6,10 @@ Every client compiles `secret_content_signatures[].value_shape` with Rust's
 clients refuse the whole CVE params file; a shape the two engines read
 differently means something else on the client. These tests feed the
 validator each refused form and each accepted form, and run the real
-command on a copy of the published file with a refused shape. The last
-class runs it on a copy of the agent visibility params whose transcript
-store asks the tampering check to alert before that check may.
+command on a copy of the published file with a refused shape. The last two
+classes run the same command on refused values of the WiX Burn layout keys,
+and on a copy of the agent visibility params whose transcript store asks
+the tampering check to alert before that check may.
 
 Run: python3 src/publish/test_validate_value_shapes.py (CI: test_validate.yml).
 """
@@ -217,6 +218,64 @@ class ValidatorCommand(unittest.TestCase):
             "shaped markers without a shape": (shaped_without_shape, "shaped_markers"),
             "window too small": (window(63), "secret_value_shape_window_bytes"),
             "window not an integer": (window(True), "secret_value_shape_window_bytes"),
+        }
+        for name, (mutate, reason) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
+
+
+class WixBurnLayoutKeys(unittest.TestCase):
+    """The layout keys the WiX Burn layout grade reads: the folder's name
+    wrapping, the engine directories, the executable extensions."""
+
+    def test_a_refused_layout_value_fails(self):
+        def burn(key, value):
+            def mutate(data):
+                data["wix_burn_layout"][key] = value
+            return mutate
+
+        def drop(key):
+            def mutate(data):
+                del data["wix_burn_layout"][key]
+            return mutate
+
+        cases = {
+            "no folder_prefix": (drop("folder_prefix"), "wix_burn_layout"),
+            "empty folder_prefix": (burn("folder_prefix", ""), "folder_prefix"),
+            "hex digit in folder_suffix": (burn("folder_suffix", "a}"), "folder_suffix"),
+            "separator in folder_prefix": (burn("folder_prefix", "{/"), "folder_prefix"),
+            "no engine_directories": (drop("engine_directories"), "wix_burn_layout"),
+            "empty engine_directories": (burn("engine_directories", []), "engine_directories"),
+            "engine directory not staged": (burn("engine_directories", [".cr", ".x"]), "engine_directories"),
+            "no executable_extensions": (drop("executable_extensions"), "wix_burn_layout"),
+            "extension without a dot": (burn("executable_extensions", ["exe"]), "executable_extensions"),
+            "two extensions in one": (burn("executable_extensions", [".exe", ".tar.gz"]), "executable_extensions"),
+            "no .exe": (burn("executable_extensions", [".msi"]), "executable_extensions"),
+            "uppercase extension": (burn("executable_extensions", [".exe", ".PS1"]), "executable_extensions"),
+            "no hash bound": (drop("executable_hash_max_bytes"), "wix_burn_layout"),
+            "zero hash bound": (burn("executable_hash_max_bytes", 0), "executable_hash_max_bytes"),
+            "unbounded hash": (burn("executable_hash_max_bytes", 2 ** 31), "executable_hash_max_bytes"),
+            "hash bound not an integer": (burn("executable_hash_max_bytes", True), "executable_hash_max_bytes"),
+            "no looks": (drop("executable_hash_looks"), "wix_burn_layout"),
+            "zero looks": (burn("executable_hash_looks", 0), "executable_hash_looks"),
+            "looks not an integer": (burn("executable_hash_looks", 1.5), "executable_hash_looks"),
+            "no look interval": (drop("executable_hash_look_interval_ms"), "wix_burn_layout"),
+            "a look interval under 50 ms": (burn("executable_hash_look_interval_ms", 10), "executable_hash_look_interval_ms"),
+            "a measurement over a minute": (burn("executable_hash_looks", 100), "must not exceed 60000"),
+            "no read slack": (drop("executable_hash_read_slack_ms"), "wix_burn_layout"),
+            "a negative read slack": (burn("executable_hash_read_slack_ms", -1), "executable_hash_read_slack_ms"),
+            "a read slack over 30 s": (burn("executable_hash_read_slack_ms", 60000), "executable_hash_read_slack_ms"),
+            "no os_program_roots": (drop("os_program_roots"), "wix_burn_layout"),
+            "empty os_program_roots": (burn("os_program_roots", []), "os_program_roots"),
+            "the drive's root as an OS program root": (burn("os_program_roots", ["/"]), "os_program_roots"),
+            "a relative OS program root": (burn("os_program_roots", ["windows/"]), "os_program_roots"),
+            "a drive letter in an OS program root": (burn("os_program_roots", ["c:/windows/"]), "os_program_roots"),
+            "a backslash in an OS program root": (burn("os_program_roots", ["\\windows\\"]), "os_program_roots"),
+            "an OS program root without its trailing separator": (burn("os_program_roots", ["/windows"]), "os_program_roots"),
+            "an uppercase OS program root": (burn("os_program_roots", ["/Windows/"]), "os_program_roots"),
+            "a parent segment in an OS program root": (burn("os_program_roots", ["/windows/../"]), "os_program_roots"),
         }
         for name, (mutate, reason) in cases.items():
             with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
