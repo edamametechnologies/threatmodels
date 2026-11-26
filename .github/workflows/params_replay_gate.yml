@@ -250,6 +250,7 @@ jobs:
 
           KINDS = {
               "attack_lost": "attack entries that no longer alert as recorded",
+              "attack_tier_lowered": "attack entries whose findings the model may now demote or suppress",
               "guard_lost": "attacks kept beside a false positive that are lost",
               "fp_raised": "false positives the published files keep quiet that alert",
               "fp_changed": "false positives whose recorded finding is gone",
