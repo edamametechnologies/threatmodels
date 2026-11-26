@@ -4664,7 +4664,8 @@ def validate_agent_visibility_params(filename: str) -> None:
         #   (`agent_harnesses`' home, versioned and system bin directories);
         # - `append_only`, `call_logged_before_spawn`: measured per agent,
         #   each a boolean;
-        # - `finding_mode`: `off`, `shadow` or `alert`.
+        # - `finding_mode`: `off`, `shadow` or `alert`. `alert` only once the
+        #   transcript tampering check is among `alerting_checks` below.
         required_agents = {
             'claude_code', 'claude_desktop', 'codex', 'cursor', 'hermes', 'openclaw',
         }
@@ -4674,6 +4675,16 @@ def validate_agent_visibility_params(filename: str) -> None:
             'launcher_identities', 'append_only', 'call_logged_before_spawn', 'finding_mode',
         }
         finding_modes = ('off', 'shadow', 'alert')
+        # The detector checks a params change may switch to raising findings.
+        # A check joins this list in a validator change, once an attack
+        # corpus entry and a security-gate trigger make it fire, so that a
+        # params-only change cannot put a check that nothing tests on the
+        # alerting path. The transcript tampering check
+        # (`agent_transcript_tampering`), which `finding_mode` drives, has
+        # neither yet: its stores are `off` or `shadow` (counted, raising
+        # nothing).
+        alerting_checks = set()
+        transcript_tampering_check = 'agent_transcript_tampering'
         # Images that run anything they are given: never one store's writer
         # or launcher. Interpreters and shells, versioned interpreters
         # (`python3.12`, `pypy3`, `node22`), package runners, and programs
@@ -5031,6 +5042,12 @@ def validate_agent_visibility_params(filename: str) -> None:
             mode = entry['finding_mode']
             if not isinstance(mode, str) or mode not in finding_modes:
                 raise ValueError(f"{where}['finding_mode'] must be one of {list(finding_modes)}")
+            if mode == 'alert' and transcript_tampering_check not in alerting_checks:
+                raise ValueError(
+                    f"{where}['finding_mode']: 'alert' needs the check "
+                    f"'{transcript_tampering_check}' among the checks that may alert, which it "
+                    f"joins with an attack corpus entry and a security-gate trigger; publish "
+                    f"'shadow' until then")
             # A directory belongs to one agent and one use, and no root lies
             # in another (of any agent, any use), whatever the letter case:
             # the same file never belongs to two stores.
