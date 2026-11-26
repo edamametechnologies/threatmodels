@@ -6,7 +6,9 @@ Every client compiles `secret_content_signatures[].value_shape` with Rust's
 clients refuse the whole CVE params file; a shape the two engines read
 differently means something else on the client. These tests feed the
 validator each refused form and each accepted form, and run the real
-command on a copy of the published file with a refused shape.
+command on a copy of the published file with a refused shape. The last
+class runs it on a copy of the agent visibility params whose transcript
+store asks the tampering check to alert before that check may.
 
 Run: python3 src/publish/test_validate_value_shapes.py (CI: test_validate.yml).
 """
@@ -22,6 +24,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "src" / "publish" / "validate-models.py"
 PARAMS = ROOT / "cve-detection-params-db.json"
+VISIBILITY = ROOT / "agent-visibility-params-db.json"
 
 spec = importlib.util.spec_from_file_location("validate_models", VALIDATOR)
 validate_models = importlib.util.module_from_spec(spec)
@@ -220,6 +223,45 @@ class ValidatorCommand(unittest.TestCase):
                 result = run_validator(resigned_copy(directory, mutate))
                 self.assertNotEqual(result.returncode, 0, name)
                 self.assertIn(reason, result.stdout, name)
+
+
+def resigned_visibility_copy(directory, mutate):
+    """The agent visibility params, edited and signed again, with the CVE
+    params beside them (the validator reads the agents' signers there)."""
+    data = json.loads(VISIBILITY.read_text())
+    mutate(data)
+    copy = dict(data)
+    copy["signature"] = ""
+    data["signature"] = hashlib.sha256(json.dumps(copy, sort_keys=True).encode()).hexdigest()
+    directory = pathlib.Path(directory)
+    (directory / "cve-detection-params-db.json").write_text(PARAMS.read_text())
+    path = directory / "agent-visibility-params-db.json"
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True))
+    return path
+
+
+class TranscriptStoreFindingMode(unittest.TestCase):
+    """A transcript store's `finding_mode` may be `alert` only once the
+    tampering check is among the validator's alerting checks (an attack
+    corpus entry and a security-gate trigger first); `shadow` and `off`
+    validate."""
+
+    def test_the_published_modes_validate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_visibility_copy(directory, lambda data: None))
+            self.assertEqual(result.returncode, 0, result.stdout[-2000:])
+
+    def test_alert_is_refused_for_every_store_that_could_report(self):
+        stores = json.loads(VISIBILITY.read_text())["transcript_stores"]
+        reporting = [agent for agent, store in stores.items() if store["finding_mode"] != "off"]
+        self.assertTrue(reporting, "no store reports in shadow")
+        for agent in reporting:
+            def mutate(data, agent=agent):
+                data["transcript_stores"][agent]["finding_mode"] = "alert"
+            with self.subTest(agent=agent), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_visibility_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, agent)
+                self.assertIn("agent_transcript_tampering", result.stdout, agent)
 
 
 if __name__ == "__main__":

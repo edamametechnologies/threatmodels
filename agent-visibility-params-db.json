@@ -615,7 +615,7 @@
       "title": "Investigate prompt-injection bait"
     }
   ],
-  "date": "November 14th 2026",
+  "date": "November 23th 2026",
   "delegation_markers": {
     "spawn_goal_keys": [
       "description",
@@ -1492,7 +1492,7 @@
       "per_marker": false
     }
   ],
-  "signature": "70453947e7030b29f2af27648532cf0be87efc06bc558fae8f197f130af2b6f8",
+  "signature": "1769d2063ced79f586aa1aa2f6e5f1bb553dbeb3cd9f024b8121f83cbd182dea",
   "transcript_capture": {
     "creation_reorder_ms": 1000,
     "creation_time_slack_ms": 2000,
@@ -1668,6 +1668,26 @@
         ".jsonl"
       ],
       "finding_mode": "shadow",
+      "launcher_identities": [
+        {
+          "image": "**/claude.app/contents/macos/claude",
+          "signing_id": "com.anthropic.claudefordesktop",
+          "signing_id_prefix": false,
+          "team_id": "Q6L2SF6YDW"
+        },
+        {
+          "image": "**/anthropicclaude/app-*/**/claude.exe",
+          "signing_id": "",
+          "signing_id_prefix": false,
+          "team_id": ""
+        },
+        {
+          "image": "**/windowsapps/claude*/**/claude.exe",
+          "signing_id": "",
+          "signing_id_prefix": false,
+          "team_id": ""
+        }
+      ],
       "launcher_images": [
         "*/claude.app/contents/macos/claude",
         "*/anthropicclaude/app-*/claude.exe",
@@ -1702,6 +1722,7 @@
         ".jsonl"
       ],
       "finding_mode": "off",
+      "launcher_identities": [],
       "launcher_images": [],
       "path_segment": "",
       "pid_file_roots": [],
@@ -1729,6 +1750,14 @@
         ".jsonl"
       ],
       "finding_mode": "shadow",
+      "launcher_identities": [
+        {
+          "image": "**/codex.app/contents/macos/codex",
+          "signing_id": "com.openai.codex",
+          "signing_id_prefix": false,
+          "team_id": "2DC432GLL2"
+        }
+      ],
       "launcher_images": [
         "*/codex.app/contents/macos/codex"
       ],
@@ -1755,6 +1784,7 @@
         ".txt"
       ],
       "finding_mode": "off",
+      "launcher_identities": [],
       "launcher_images": [],
       "path_segment": "agent-transcripts",
       "pid_file_roots": [],
@@ -1778,6 +1808,7 @@
         ".jsonl"
       ],
       "finding_mode": "off",
+      "launcher_identities": [],
       "launcher_images": [],
       "path_segment": "",
       "pid_file_roots": [],
@@ -1802,6 +1833,7 @@
         ".jsonl"
       ],
       "finding_mode": "off",
+      "launcher_identities": [],
       "launcher_images": [
         "openclaw"
       ],
