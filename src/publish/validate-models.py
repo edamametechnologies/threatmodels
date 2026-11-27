@@ -1303,8 +1303,10 @@ def validate_sensitive_paths(filename: str) -> None:
 # Secret value shapes (cve-detection-params `secret_content_signatures[].
 # value_shape`) are compiled by Rust's `regex` crate in every client and
 # matched, anchored, against the lowercased text after a marker. A shape Rust
-# cannot parse makes 2.3.4+ clients refuse the whole params file; a shape the
-# two engines read differently passes here and means something else there.
+# cannot parse makes 2.3.4+ clients skip that signature: the rest of the file
+# applies, the skip is counted as detection lost, and a scan run without the
+# signature reads as unmeasured, never as "no secret found". A shape the two
+# engines read differently passes here and means something else there.
 # So the shape is checked against an allowlist of the syntax both read the
 # same way, not compiled and hoped for:
 #   - literals: lowercase ASCII letters, digits, a blank, and punctuation
