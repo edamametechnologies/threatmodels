@@ -1833,6 +1833,10 @@ def validate_cve_detection_params(filename: str) -> None:
         # The per-process destination history: its time windows and counts,
         # its size bounds, and the name lists it reads.
         'destination_history',
+        # The product images that may launch the checks a file monitor takes
+        # over from them (Windows): names, and prefixes below the machine's
+        # Program Files directory, which only an administrator writes.
+        'own_check_creator_images',
     }
     allowed_check_keys = {'severity', 'description', 'reference'}
     # Corroboration Risk Score signal weights. Every key is required so a
@@ -3445,6 +3449,38 @@ def validate_cve_detection_params(filename: str) -> None:
     validate_lowercase_tokens([temp_roots['macos_per_user_temp_leaf']], "os_temp_roots['macos_per_user_temp_leaf']")
     if '/' in temp_roots['macos_per_user_temp_leaf']:
         raise ValueError("os_temp_roots['macos_per_user_temp_leaf'] must be a directory name")
+
+    # The product images that may launch the checks a file monitor takes
+    # over (Windows). They grant trust, so every entry must name something
+    # below the machine's Program Files directory, which only an
+    # administrator writes: a prefix is relative to it (no leading
+    # separator, no drive, no backslash), starts with at least one whole
+    # directory, and has no empty, '.' or '..' component; a name is one
+    # lowercase file name ending in '.exe'. Both lists are non-empty.
+    creator_images = data['own_check_creator_images']
+    validate_exact_keys(creator_images, 'own_check_creator_images', {
+        'windows_program_files_prefixes', 'windows_names',
+    })
+    for list_key in ('windows_program_files_prefixes', 'windows_names'):
+        validate_string_list(creator_images[list_key], f"own_check_creator_images['{list_key}']")
+        if not creator_images[list_key]:
+            raise ValueError(f"own_check_creator_images['{list_key}'] must be non-empty")
+    for i, prefix in enumerate(creator_images['windows_program_files_prefixes']):
+        where = f"own_check_creator_images['windows_program_files_prefixes'][{i}]"
+        if prefix != prefix.strip() or prefix != prefix.lower() or '\\' in prefix:
+            raise ValueError(f"{where} must be lowercase with '/' separators; got {prefix!r}")
+        if prefix.startswith('/') or ':' in prefix:
+            raise ValueError(f"{where} must be relative to Program Files (no leading '/', no drive); got {prefix!r}")
+        if '/' not in prefix:
+            raise ValueError(f"{where} must start with a whole directory below Program Files; got {prefix!r}")
+        if any(component in ('', '.', '..') for component in prefix.split('/')[:-1]) \
+                or prefix.split('/')[-1] in ('.', '..'):
+            raise ValueError(f"{where} must have no empty, '.' or '..' component; got {prefix!r}")
+    for i, name in enumerate(creator_images['windows_names']):
+        where = f"own_check_creator_images['windows_names'][{i}]"
+        if name != name.strip() or name != name.lower() or not name.endswith('.exe') \
+                or len(name) <= len('.exe') or any(ch in name for ch in '/\\:'):
+            raise ValueError(f"{where} must be one lowercase file name ending in '.exe'; got {name!r}")
 
     # The directories a store owned by lock may never be (2.3.3): the
     # parents of users' roots (homes, per-user runtime directories), the

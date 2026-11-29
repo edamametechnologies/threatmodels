@@ -284,6 +284,56 @@ class WixBurnLayoutKeys(unittest.TestCase):
                 self.assertIn(reason, result.stdout, name)
 
 
+class OwnCheckCreatorImages(unittest.TestCase):
+    """The product images that may launch the checks a file monitor takes
+    over: every prefix below Program Files, every name one file name."""
+
+    def test_an_image_outside_program_files_fails(self):
+        def images(key, value):
+            def mutate(data):
+                data["own_check_creator_images"][key] = value
+            return mutate
+
+        def drop(key):
+            def mutate(data):
+                del data["own_check_creator_images"][key]
+            return mutate
+
+        def prefix(value):
+            return images("windows_program_files_prefixes", [value])
+
+        def name(value):
+            return images("windows_names", [value])
+
+        cases = {
+            "no prefixes": (drop("windows_program_files_prefixes"), "own_check_creator_images"),
+            "no names": (drop("windows_names"), "own_check_creator_images"),
+            "empty prefixes": (images("windows_program_files_prefixes", []), "windows_program_files_prefixes"),
+            "empty names": (images("windows_names", []), "windows_names"),
+            "an absolute prefix": (prefix("/program files/windowsapps/x_"), "windows_program_files_prefixes"),
+            "a drive in a prefix": (prefix("c:/program files/windowsapps/x_"), "windows_program_files_prefixes"),
+            "a drive-relative prefix": (prefix("c:windowsapps/x_"), "windows_program_files_prefixes"),
+            "a backslash in a prefix": (prefix("windowsapps\\x_"), "windows_program_files_prefixes"),
+            "a parent segment in a prefix": (prefix("../users/x_"), "windows_program_files_prefixes"),
+            "a parent segment later in a prefix": (prefix("windowsapps/../x_"), "windows_program_files_prefixes"),
+            "a parent as the last segment": (prefix("windowsapps/.."), "windows_program_files_prefixes"),
+            "an empty segment in a prefix": (prefix("windowsapps//x_"), "windows_program_files_prefixes"),
+            "no whole directory first": (prefix("e"), "windows_program_files_prefixes"),
+            "an uppercase prefix": (prefix("WindowsApps/x_"), "windows_program_files_prefixes"),
+            "a padded prefix": (prefix(" windowsapps/x_"), "windows_program_files_prefixes"),
+            "a name with a separator": (name("bin/edamame.exe"), "windows_names"),
+            "a name with a drive": (name("c:edamame.exe"), "windows_names"),
+            "a name that is not an executable": (name("edamame.dll"), "windows_names"),
+            "an uppercase name": (name("EDAMAME.exe"), "windows_names"),
+            "the extension alone": (name(".exe"), "windows_names"),
+        }
+        for case, (mutate, reason) in cases.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, case)
+                self.assertIn(reason, result.stdout, case)
+
+
 def resigned_visibility_copy(directory, mutate):
     """The agent visibility params, edited and signed again, with the CVE
     params beside them (the validator reads the agents' signers there)."""
