@@ -5,7 +5,7 @@ $pmNameRegex = '(1Password|Bitwarden|LastPass|Dashlane|Keeper|Enpass|KeePass|Kee
 # Known Chromium extension IDs (Chrome/Edge/Brave/Vivaldi/Opera based)
 #   Chrome Web Store IDs:
 $chromeIds = @(
-  'aeblfdkhhhdcdjpifhhbdiojplfjncoa', # 1Password – Password Manager
+  'aeblfdkhhhdcdjpifhhbdiojplfjncoa', # 1Password - Password Manager
   'khgocmkkpikpnmmkgmdnfckapcdkgfaf', # 1Password Beta
   'nngceckbapebfimnlniiiahkandclblb', # Bitwarden (Chrome)
   'hdokiejnpimakedhajhdlcegeplioahd', # LastPass (Chrome)
@@ -25,16 +25,20 @@ $edgeIds = @(
   'pdffhmdngciaglkoonimfcmckehcpafo'  # KeePassXC-Browser (Edge store)
 )
 
+# The account's folders, as the helper passes them; the environment otherwise.
+$userLocalAppData = if ($EdamameUserLocalAppData) { $EdamameUserLocalAppData } else { $env:LOCALAPPDATA }
+$userAppData = if ($EdamameUserAppData) { $EdamameUserAppData } else { $env:APPDATA }
+
 # Browser profile base directories
 $chromiumBases = @(
-  "$env:LOCALAPPDATA\Google\Chrome\User Data",
-  "$env:LOCALAPPDATA\Microsoft\Edge\User Data",
-  "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data",
-  "$env:LOCALAPPDATA\Vivaldi\User Data",
-  "$env:APPDATA\Opera Software\Opera Stable"  # Opera keeps profiles under %AppData%
+  "$userLocalAppData\Google\Chrome\User Data",
+  "$userLocalAppData\Microsoft\Edge\User Data",
+  "$userLocalAppData\BraveSoftware\Brave-Browser\User Data",
+  "$userLocalAppData\Vivaldi\User Data",
+  "$userAppData\Opera Software\Opera Stable"  # Opera keeps profiles under %AppData%
 )
 
-# Name pattern fallback for extension manifests (catches Edge-store IDs we didn’t hardcode)
+# Name pattern fallback for extension manifests (catches Edge-store IDs not in our hardcoded list)
 $namePatterns = @('1Password','Bitwarden','LastPass','Dashlane','Keeper','Enpass','NordPass','RoboForm','Zoho Vault','KeePassXC','Proton Pass')
 
 # ------------ Impl ------------
@@ -95,7 +99,7 @@ if (-not $found) {
 
 # 4) Firefox extensions (parse extensions.json in each profile)
 if (-not $found) {
-  $ffRoot = Join-Path $env:APPDATA 'Mozilla\Firefox\Profiles'
+  $ffRoot = Join-Path $userAppData 'Mozilla\Firefox\Profiles'
   if (Test-Path $ffRoot) {
     foreach ($p in Get-ChildItem -Path $ffRoot -Directory -ErrorAction SilentlyContinue) {
       $ej = Join-Path $p.FullName 'extensions.json'

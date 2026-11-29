@@ -23,7 +23,12 @@ ensure_home() {
   HOME="/root"
 }
 
-ensure_home
+# The account's home, as the helper passes it; HOME otherwise.
+user_home="${EDAMAME_USER_HOME:-}"
+if [ -z "$user_home" ]; then
+  ensure_home
+  user_home="$HOME"
+fi
 
 found_pm=0
 
@@ -44,7 +49,7 @@ fi
 # --- Chrome Extensions ---
 ext_ids="aeblfdkhhhdcdjpifhhbdiojplfjncoa nngceckbapebfimnlniiiahkandclblb hdokiejnpimakedhajhdlcegeplioahd fdjamakpfbbddfjaooikfcpapjohcfmg bfogiafebfohielmmehodmfbbebbbpei oboonakemofpalcgghocfoadofidjkkk kmcfomidfpdkfieipokbalgegidffkal"
 
-chromium_bases="$HOME/.config/google-chrome $HOME/.config/chromium $HOME/.config/microsoft-edge $HOME/.config/BraveSoftware/Brave-Browser $HOME/.config/vivaldi $HOME/.var/app/com.google.Chrome/config/google-chrome $HOME/.var/app/org.chromium.Chromium/config/chromium $HOME/.var/app/com.microsoft.Edge/config/microsoft-edge $HOME/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser $HOME/.var/app/com.vivaldi.Vivaldi/config/vivaldi"
+chromium_bases="$user_home/.config/google-chrome $user_home/.config/chromium $user_home/.config/microsoft-edge $user_home/.config/BraveSoftware/Brave-Browser $user_home/.config/vivaldi $user_home/.var/app/com.google.Chrome/config/google-chrome $user_home/.var/app/org.chromium.Chromium/config/chromium $user_home/.var/app/com.microsoft.Edge/config/microsoft-edge $user_home/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser $user_home/.var/app/com.vivaldi.Vivaldi/config/vivaldi"
 
 for base in $chromium_bases; do
   if [ -d "$base" ]; then
@@ -63,7 +68,7 @@ for base in $chromium_bases; do
   done
 
 # --- Firefox ---
-  ff_root="$HOME/.mozilla/firefox"
+  ff_root="$user_home/.mozilla/firefox"
 if [ -d "$ff_root" ]; then
     # Search for extensions.json containing known names
     if find "$ff_root" -type f -name 'extensions.json' -exec grep -Eiq '"name".*"(1Password|Bitwarden|LastPass|Dashlane|Keeper|KeePassXC|Enpass)"' {} +; then

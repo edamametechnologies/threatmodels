@@ -26,7 +26,12 @@ ensure_home() {
   HOME="/var/root"
 }
 
-ensure_home
+# The account's home, as the helper passes it; HOME otherwise.
+user_home="${EDAMAME_USER_HOME:-}"
+if [ -z "$user_home" ]; then
+  ensure_home
+  user_home="$HOME"
+fi
 
 found_pm=0
 
@@ -57,7 +62,7 @@ app_names=(
   "Edge Apps.localized/Bitwarden.app"     # same, installed from Edge
 )
 
-for app_dir in "/Applications" "$HOME/Applications"; do
+for app_dir in "/Applications" "$user_home/Applications"; do
   for app in "${app_names[@]}"; do
     if [[ -d "$app_dir/$app" ]]; then
       found_pm=1; break 2
@@ -97,13 +102,13 @@ chrome_ids=(
 )
 
 chromium_bases=(
-  "$HOME/Library/Application Support/Google/Chrome"
-  "$HOME/Library/Application Support/Chromium"
-  "$HOME/Library/Application Support/Microsoft Edge"
-  "$HOME/Library/Application Support/BraveSoftware/Brave-Browser"
-  "$HOME/Library/Application Support/Vivaldi"
-  "$HOME/Library/Application Support/Arc/User Data"
-  "$HOME/Library/Application Support/com.operasoftware.Opera"   # default profile lives at the root
+  "$user_home/Library/Application Support/Google/Chrome"
+  "$user_home/Library/Application Support/Chromium"
+  "$user_home/Library/Application Support/Microsoft Edge"
+  "$user_home/Library/Application Support/BraveSoftware/Brave-Browser"
+  "$user_home/Library/Application Support/Vivaldi"
+  "$user_home/Library/Application Support/Arc/User Data"
+  "$user_home/Library/Application Support/com.operasoftware.Opera"   # default profile lives at the root
 )
 
 # Display names of an installed extension version: manifest "name"/"short_name",
@@ -188,7 +193,7 @@ fi
 
 # --- Firefox extensions (look for known names in extensions.json) ---
 if [[ $found_pm -eq 0 ]]; then
-  ff_root="$HOME/Library/Application Support/Firefox/Profiles"
+  ff_root="$user_home/Library/Application Support/Firefox/Profiles"
   if [[ -d "$ff_root" ]]; then
     for prof in "$ff_root"/*; do
       ej="$prof/extensions.json"
