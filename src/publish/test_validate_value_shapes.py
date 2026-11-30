@@ -373,5 +373,114 @@ class TranscriptStoreFindingMode(unittest.TestCase):
                 self.assertIn("agent_transcript_tampering", result.stdout, agent)
 
 
+DROP = object()
+
+
+class CallerCheckParams(unittest.TestCase):
+    """The check on the local RPC callers: a mode the client parses (never
+    `off`), refusal severities that alert, the unidentified and correlation
+    grades below alertable, bounded cooldowns, tool-name lists, and the
+    interpreter entries of exactly the agents the lineage knows."""
+
+    def test_the_published_values(self):
+        data = json.loads(PARAMS.read_text())
+        self.assertIn(data["caller_check_mode"], ("record", "enforce"))
+        # Both modes are published as `record` until the evidence for
+        # `enforce` is in; the helper's minimum gates nothing yet.
+        self.assertEqual(data["caller_check_mode"], "record")
+        self.assertEqual(data["caller_check_helper_mode"], "record")
+        self.assertEqual(data["caller_check_helper_minimum_peer_version"], "0.0.0")
+        validate_models.validate_caller_check_params(data)
+
+    def test_refused_values_name_their_key(self):
+        def setter(path, value):
+            def mutate(data):
+                target = data
+                for key in path[:-1]:
+                    target = target[key]
+                if value is DROP:
+                    del target[path[-1]]
+                else:
+                    target[path[-1]] = value
+            return mutate
+
+        cases = {
+            "mode off": (("caller_check_mode",), "off", "caller_check_mode"),
+            "mode uppercase": (("caller_check_mode",), "ENFORCE", "caller_check_mode"),
+            "mode boolean": (("caller_check_mode",), True, "caller_check_mode"),
+            "refusal below alertable": (
+                ("caller_check_refusal_severity", "degrading"), "LOW",
+                "caller_check_refusal_severity"),
+            "refusal class missing": (
+                ("caller_check_refusal_severity", "human_act"), DROP,
+                "caller_check_refusal_severity"),
+            "unidentified alerts": (
+                ("caller_check_unidentified_severity",), "HIGH",
+                "caller_check_unidentified_severity"),
+            "correlation alerts": (
+                ("caller_check_relay_correlation_severity",), "HIGH",
+                "caller_check_relay_correlation_severity"),
+            "window zero": (
+                ("caller_check_relay_correlation_window_secs",), 0,
+                "caller_check_relay_correlation_window_secs"),
+            "window boolean": (
+                ("caller_check_relay_correlation_window_secs",), True,
+                "caller_check_relay_correlation_window_secs"),
+            "cooldown negative": (
+                ("caller_check_cooldown_secs", "refusal_finding"), -1,
+                "caller_check_cooldown_secs"),
+            "cooldown below a minute": (
+                ("caller_check_cooldown_secs", "unidentified_notification"), 0,
+                "caller_check_cooldown_secs"),
+            "helper mode off": (("caller_check_helper_mode",), "off", "caller_check_helper_mode"),
+            "helper mode missing": (("caller_check_helper_mode",), DROP, "caller_check_helper_mode"),
+            "minimum version two parts": (
+                ("caller_check_helper_minimum_peer_version",), "2.3",
+                "caller_check_helper_minimum_peer_version"),
+            "minimum version leading zero": (
+                ("caller_check_helper_minimum_peer_version",), "2.03.4",
+                "caller_check_helper_minimum_peer_version"),
+            "minimum version a number": (
+                ("caller_check_helper_minimum_peer_version",), 234,
+                "caller_check_helper_minimum_peer_version"),
+            "minimum version missing": (
+                ("caller_check_helper_minimum_peer_version",), DROP,
+                "caller_check_helper_minimum_peer_version"),
+            "container runtimes empty on linux": (
+                ("caller_check_container_runtimes", "linux"), [],
+                "caller_check_container_runtimes"),
+            "container runtime with a path": (
+                ("caller_check_container_runtimes", "linux"), ["/usr/bin/runc"],
+                "caller_check_container_runtimes"),
+            "cooldown missing": (
+                ("caller_check_cooldown_secs", "unidentified_notification"), DROP,
+                "caller_check_cooldown_secs"),
+            "relay with exe": (
+                ("caller_check_launchers_and_relays", "windows"), ["schtasks.exe"],
+                "caller_check_launchers_and_relays"),
+            "relay platform missing": (
+                ("caller_check_launchers_and_relays", "linux"), DROP,
+                "caller_check_launchers_and_relays"),
+            "interpreter agent missing": (
+                ("agent_interpreter_script_entries", "codex"), DROP,
+                "agent_interpreter_script_entries"),
+            "fragment with backslash": (
+                ("agent_interpreter_script_entries", "codex", "script_path_fragments"),
+                ["node_modules\\@openai\\codex\\"], "agent_interpreter_script_entries"),
+            "fragment shared by two agents": (
+                ("agent_interpreter_script_entries", "openclaw", "script_path_fragments"),
+                ["node_modules/@openai/codex/"], "agent_interpreter_script_entries"),
+            "interpreters without fragments": (
+                ("agent_interpreter_script_entries", "hermes", "interpreters"), ["python3"],
+                "agent_interpreter_script_entries"),
+            "key missing": (("caller_check_mode",), DROP, "caller_check_mode"),
+        }
+        for name, (path, value, reason) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, setter(path, value)))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

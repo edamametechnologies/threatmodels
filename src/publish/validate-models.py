@@ -1625,6 +1625,26 @@ def validate_cve_detection_params(filename: str) -> None:
         # make its signed binary run a program it is given (a runtime
         # switch): a process that carries one is not the agent.
         'agent_runtime_switches',
+        # Per agent of agent_process_names, the interpreters that can host
+        # its harness and the script paths that identify the harness when
+        # an interpreter runs it (an npm-installed CLI runs as `node`).
+        'agent_interpreter_script_entries',
+        # The check on the local RPC callers: its mode, the severities and
+        # cooldowns of what it raises, and the launchers and relays a
+        # degrading call is correlated with.
+        'caller_check_mode',
+        'caller_check_refusal_severity',
+        'caller_check_unidentified_severity',
+        'caller_check_relay_correlation_severity',
+        'caller_check_relay_correlation_window_secs',
+        'caller_check_cooldown_secs',
+        'caller_check_launchers_and_relays',
+        # The helper's own mode for its peer rule (record or enforce), the
+        # oldest application version it accepts, and the container runtimes
+        # a local caller's process chain can pass through.
+        'caller_check_helper_minimum_peer_version',
+        'caller_check_helper_mode',
+        'caller_check_container_runtimes',
         'version_layout_directories',
         'desktop_session_root_roles',
         # IPv4 ranges of the host's own access-network plumbing (a flow
@@ -3863,7 +3883,155 @@ def validate_cve_detection_params(filename: str) -> None:
         if not suffix.startswith('.'):
             raise ValueError(f"code_module_suffixes[{i}] must start with '.'; got '{suffix}'")
 
+    validate_caller_check_params(data)
+
     print("CVE detection params validation successful")
+
+
+# The classes of RPC methods a local caller can be refused (the caller
+# check's refused classes).
+CALLER_CHECK_REFUSED_CLASSES = ('guarded_read', 'degrading', 'host_act', 'human_act')
+# The modes a client parses. There is no 'off': a client reading one would
+# refuse the whole file and keep its snapshot, so the validator refuses it
+# here, where the mistake is made.
+CALLER_CHECK_MODES = ('record', 'enforce')
+
+
+def _is_tool_name(name) -> bool:
+    """A tool name as the lineage compares it: lower case, no path, no
+    '.exe'."""
+    return (isinstance(name, str) and bool(name) and name == name.strip().lower()
+            and not name.endswith('.exe') and '/' not in name and '\\' not in name)
+
+
+def validate_caller_check_params(data: dict) -> None:
+    """The check on the local RPC callers and the interpreter entries of the
+    agents' harnesses (cve-detection-params). Raises ValueError."""
+    mode = data['caller_check_mode']
+    if not isinstance(mode, str) or mode not in CALLER_CHECK_MODES:
+        raise ValueError(
+            f"'caller_check_mode' must be one of {list(CALLER_CHECK_MODES)}: {mode!r}")
+
+    # A refusal of a caller in an agent's process tree is graded on the
+    # evidence floor: its severity alerts (HIGH or CRITICAL).
+    severities = data['caller_check_refusal_severity']
+    if not isinstance(severities, dict) or set(severities) != set(CALLER_CHECK_REFUSED_CLASSES):
+        raise ValueError(
+            "'caller_check_refusal_severity' must hold exactly the classes "
+            f"{list(CALLER_CHECK_REFUSED_CLASSES)}")
+    for klass, severity in severities.items():
+        if severity not in ('HIGH', 'CRITICAL'):
+            raise ValueError(
+                f"caller_check_refusal_severity['{klass}'] must be HIGH or CRITICAL: {severity!r}")
+    # A call by a caller that could not be identified stays below alertable.
+    unidentified = data['caller_check_unidentified_severity']
+    if unidentified not in ('LOW', 'INFO'):
+        raise ValueError(
+            f"'caller_check_unidentified_severity' must be LOW or INFO: {unidentified!r}")
+    # The correlation with a launcher or relay is not on the evidence floor
+    # and stays below alertable.
+    correlation = data['caller_check_relay_correlation_severity']
+    if correlation not in ('LOW', 'INFO'):
+        raise ValueError(
+            "'caller_check_relay_correlation_severity' must be LOW or INFO: "
+            f"{correlation!r}")
+    window = data['caller_check_relay_correlation_window_secs']
+    if isinstance(window, bool) or not isinstance(window, int) or not 1 <= window <= 300:
+        raise ValueError(
+            "'caller_check_relay_correlation_window_secs' must be an integer from 1 to 300")
+    cooldowns = data['caller_check_cooldown_secs']
+    cooldown_keys = {'refused_agent_notification', 'unidentified_notification', 'refusal_finding'}
+    if not isinstance(cooldowns, dict) or set(cooldowns) != cooldown_keys:
+        raise ValueError(
+            f"'caller_check_cooldown_secs' must hold exactly {sorted(cooldown_keys)}")
+    for key, secs in cooldowns.items():
+        # A cooldown of 0 would notify (or raise) once per call.
+        if isinstance(secs, bool) or not isinstance(secs, int) or not 60 <= secs <= 86_400:
+            raise ValueError(
+                f"caller_check_cooldown_secs['{key}'] must be an integer from 60 to 86400")
+    helper_mode = data['caller_check_helper_mode']
+    if not isinstance(helper_mode, str) or helper_mode not in CALLER_CHECK_MODES:
+        raise ValueError(
+            f"'caller_check_helper_mode' must be one of {list(CALLER_CHECK_MODES)}: {helper_mode!r}")
+    # The oldest application the helper accepts, as major.minor.patch;
+    # 0.0.0 gates nothing (the helper checks the identity alone).
+    minimum = data['caller_check_helper_minimum_peer_version']
+    if not isinstance(minimum, str) or not re.fullmatch(r'(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,4})', minimum):
+        raise ValueError(
+            "'caller_check_helper_minimum_peer_version' must be a version major.minor.patch "
+            f"(numbers, no leading zero): {minimum!r}")
+    runtimes = data['caller_check_container_runtimes']
+    if not isinstance(runtimes, dict) or set(runtimes) != {'macos', 'linux', 'windows'}:
+        raise ValueError(
+            "'caller_check_container_runtimes' must hold exactly 'macos', 'linux', 'windows'")
+    for platform, names in runtimes.items():
+        where = f"caller_check_container_runtimes['{platform}']"
+        if not isinstance(names, list) or (platform == 'linux' and not names):
+            raise ValueError(f"'{where}' must be a list (non-empty on Linux)")
+        for name in names:
+            if not _is_tool_name(name):
+                raise ValueError(
+                    f"'{where}': {name!r} must be a tool name (lower case, no path, no '.exe')")
+        if len(set(names)) != len(names):
+            raise ValueError(f"'{where}' must not repeat a name")
+
+    # Launchers and relays: tool names per platform, each listed once.
+    relays = data['caller_check_launchers_and_relays']
+    if not isinstance(relays, dict) or set(relays) != {'macos', 'linux', 'windows'}:
+        raise ValueError(
+            "'caller_check_launchers_and_relays' must hold exactly 'macos', 'linux', 'windows'")
+    for platform, names in relays.items():
+        where = f"caller_check_launchers_and_relays['{platform}']"
+        if not isinstance(names, list) or not names:
+            raise ValueError(f"'{where}' must be a non-empty list")
+        for name in names:
+            if not _is_tool_name(name):
+                raise ValueError(
+                    f"'{where}': {name!r} must be a tool name (lower case, no path, no '.exe')")
+        if len(set(names)) != len(names):
+            raise ValueError(f"'{where}' must not repeat a name")
+
+    # Interpreter script entries: per agent of agent_process_names, the
+    # interpreters (tool names) and the script path fragments (lower case,
+    # '/' separators, relative, ending at a directory) that identify the
+    # harness. A fragment names one agent, so the lookup is unambiguous.
+    entries = data['agent_interpreter_script_entries']
+    if not isinstance(entries, dict) or set(entries) != set(data['agent_process_names']):
+        raise ValueError(
+            "'agent_interpreter_script_entries' must hold exactly the agents of "
+            "'agent_process_names'")
+    seen_fragments = {}
+    for agent, entry in entries.items():
+        where = f"agent_interpreter_script_entries['{agent}']"
+        if not isinstance(entry, dict) or set(entry) != {'interpreters', 'script_path_fragments'}:
+            raise ValueError(
+                f"'{where}' must hold exactly 'interpreters' and 'script_path_fragments'")
+        interpreters = entry['interpreters']
+        fragments = entry['script_path_fragments']
+        if not isinstance(interpreters, list) or not isinstance(fragments, list):
+            raise ValueError(f"'{where}' values must be lists")
+        if bool(interpreters) != bool(fragments):
+            raise ValueError(
+                f"'{where}' must list both interpreters and script path fragments, or neither")
+        for name in interpreters:
+            if not _is_tool_name(name):
+                raise ValueError(
+                    f"'{where}': interpreter {name!r} must be a tool name (lower case, no path, "
+                    "no '.exe')")
+        if len(set(interpreters)) != len(interpreters):
+            raise ValueError(f"'{where}' must not repeat an interpreter")
+        for fragment in fragments:
+            if (not isinstance(fragment, str) or not fragment or fragment != fragment.lower()
+                    or '\\' in fragment or fragment.startswith('/') or not fragment.endswith('/')
+                    or '//' in fragment):
+                raise ValueError(
+                    f"'{where}': script path fragment {fragment!r} must be lower case, use '/', "
+                    "be relative and end with '/'")
+            if fragment in seen_fragments:
+                raise ValueError(
+                    f"agent_interpreter_script_entries: '{fragment}' is listed for both "
+                    f"'{seen_fragments[fragment]}' and '{agent}'")
+            seen_fragments[fragment] = agent
 
 
 def validate_agent_visibility_params(filename: str) -> None:
