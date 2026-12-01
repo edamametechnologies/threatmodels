@@ -1,1 +1,89 @@
-if ((Get-WmiObject -Class Win32_ComputerSystem).Model -notmatch 'Virtual') { if ((Get-BitLockerVolume).ProtectionStatus -eq 'Off') { Write-Output 'File system not encrypted' } }
+if ((Get-WmiObject -Class Win32_ComputerSystem).Model -notmatch 'Virtual') {
+  # The system volume decides, the main storage: data and removable volumes
+  # do not count. Three sources, in order; the first that answers for that
+  # volume decides. When none answers, the check says so on stderr with a
+  # non-zero exit code.
+  $systemDrive = [IO.Path]::GetPathRoot([Environment]::SystemDirectory).TrimEnd('\')
+  $state = $null
+  $unanswered = @()
+
+  # 1) The BitLocker module. Protection off is the answer even with an
+  # error; protection on only without one.
+  $volume = $null
+  $sourceErrors = @()
+  try {
+    $volume = @(Get-BitLockerVolume -MountPoint $systemDrive -ErrorAction SilentlyContinue -ErrorVariable sourceErrors) | Where-Object { $_.MountPoint -eq $systemDrive } | Select-Object -First 1
+  } catch {
+    $sourceErrors = @($_)
+  }
+  if ($volume -and "$($volume.ProtectionStatus)" -eq 'Off') {
+    $state = 'off'
+  } elseif ($volume -and "$($volume.ProtectionStatus)" -eq 'On' -and $sourceErrors.Count -eq 0) {
+    $state = 'on'
+  } else {
+    $unanswered += 'BitLocker module: ' + $(if ($sourceErrors.Count -gt 0) { $sourceErrors[0].Exception.Message } elseif ($volume) { "$systemDrive protection status $($volume.ProtectionStatus)" } else { "$systemDrive not listed" })
+  }
+
+  # 2) The BitLocker WMI class, also present for device encryption.
+  # ProtectionStatus 0 is protection off, the module's Off; 1 is on.
+  if (-not $state) {
+    $volume = $null
+    $sourceError = $null
+    try {
+      $volume = @(Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -ErrorAction Stop) | Where-Object { $_.DriveLetter -eq $systemDrive } | Select-Object -First 1
+    } catch {
+      $sourceError = $_.Exception.Message
+    }
+    if ($volume -and $volume.ProtectionStatus -eq 0) {
+      $state = 'off'
+    } elseif ($volume -and $volume.ProtectionStatus -eq 1) {
+      $state = 'on'
+    } else {
+      $unanswered += 'Win32_EncryptableVolume: ' + $(if ($sourceError) { $sourceError } elseif (-not $volume) { "$systemDrive not listed" } elseif ($null -eq $volume.ProtectionStatus) { "$systemDrive protection status not given" } else { "$systemDrive protection status $($volume.ProtectionStatus)" })
+    }
+  }
+
+  # 3) manage-bde from the system directory, read without its words, which
+  # follow the display language. With -protectionaserrorlevel an exit code
+  # of 0 is "protected"; any other code is "not protected" or a failure. The
+  # status of a volume it can read has one value that is a percentage, the
+  # share encrypted: below 100 the volume is not protected. At 100 the
+  # protection is asked again, and stays unread unless that answer is 0.
+  if (-not $state) {
+    $manageBde = Join-Path ([Environment]::SystemDirectory) 'manage-bde.exe'
+    if (-not (Test-Path -LiteralPath $manageBde)) {
+      $unanswered += 'manage-bde: not present'
+    } else {
+      $null = & $manageBde -status $systemDrive -protectionaserrorlevel 2>&1
+      $firstCode = $LASTEXITCODE
+      $percent = $null
+      if ($firstCode -ne 0) {
+        $percentLines = @(& $manageBde -status $systemDrive 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match ':\s*[0-9]+([.,][0-9]+)?\s*%\s*$' })
+        if ($percentLines.Count -eq 1 -and $percentLines[0] -match ':\s*([0-9]+)([.,][0-9]+)?\s*%\s*$') {
+          $percent = [int]$matches[1]
+        }
+      }
+      if ($firstCode -eq 0) {
+        $state = 'on'
+      } elseif ($null -ne $percent -and $percent -lt 100) {
+        $state = 'off'
+      } elseif ($percent -eq 100) {
+        $null = & $manageBde -status $systemDrive -protectionaserrorlevel 2>&1
+        if ($LASTEXITCODE -eq 0) {
+          $state = 'on'
+        } else {
+          $unanswered += "manage-bde: $systemDrive fully encrypted, protection not confirmed (exit code $LASTEXITCODE)"
+        }
+      } else {
+        $unanswered += "manage-bde: $systemDrive unread (exit code $firstCode)"
+      }
+    }
+  }
+
+  if ($state -eq 'off') {
+    Write-Output 'File system not encrypted'
+  } elseif (-not $state) {
+    [Console]::Error.WriteLine('check could not tell: no BitLocker source answered (' + ($unanswered -join '; ') + ')')
+    exit 1
+  }
+}

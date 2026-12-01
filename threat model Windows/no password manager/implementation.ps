@@ -45,11 +45,31 @@ $namePatterns = @('1Password','Bitwarden','LastPass','Dashlane','Keeper','Enpass
 $found = $false
 
 # 1) Native installs (machine + per-user), 32/64-bit
+# The account's own installs are in its registry hive, under HKEY_USERS by
+# its SID when the helper passes the account's name; HKCU otherwise. A hive
+# that is not loaded leaves them unread; so does a name with no SID, which
+# is reported apart: the name passed is not one Windows knows.
+$userUninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+$userHiveRead = $true
+$userSidMissing = $false
+if ($edamameUser) {
+  $userHiveRead = $false
+  $userSid = $null
+  try {
+    $userSid = (New-Object System.Security.Principal.NTAccount($edamameUser)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+  } catch { }
+  if (-not $userSid) {
+    $userSidMissing = $true
+  } elseif (Test-Path -LiteralPath "Registry::HKEY_USERS\$userSid") {
+    $userUninstall = "Registry::HKEY_USERS\$userSid\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
+    $userHiveRead = $true
+  }
+}
 $uninstallHives = @(
   'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
-  'HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+  'HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
+if ($userHiveRead) { $uninstallHives += $userUninstall }
 foreach ($h in $uninstallHives) {
   $items = Get-ItemProperty $h -ErrorAction SilentlyContinue |
            Where-Object { $_.DisplayName -match $pmNameRegex }
@@ -117,4 +137,15 @@ if (-not $found) {
   }
 }
 
-if (-not $found) { Write-Output 'No password manager installed' }
+if (-not $found) {
+  # Nothing found is an answer only when the account's own installs were read.
+  if ($userSidMissing) {
+    [Console]::Error.WriteLine('Per-user installs unavailable: the account name has no SID')
+    exit 1
+  }
+  if (-not $userHiveRead) {
+    [Console]::Error.WriteLine('check could not tell: per-user installs unavailable, no loaded registry hive for the account')
+    exit 1
+  }
+  Write-Output 'No password manager installed'
+}

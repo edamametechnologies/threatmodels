@@ -1,3 +1,37 @@
-Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'ScreenSaveTimeOut' -Value 600
-Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'ScreenSaveActive' -Value 1
-Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'ScreenSaverIsSecure' -Value 1
+# The account's own settings: its registry hive under HKEY_USERS, by its SID,
+# when the helper passes the account's name; HKCU otherwise. Windows reads
+# these values as strings. The lock needs a screen saver program: when none
+# is set, or the one set is missing, the blank screen saver of the system is
+# chosen. Windows reads the values at the account's next sign-in.
+$desktopKey = 'HKCU:\Control Panel\Desktop'
+if ($edamameUser) {
+  $userSid = $null
+  try {
+    $userSid = (New-Object System.Security.Principal.NTAccount($edamameUser)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+  } catch { }
+  if (-not $userSid) {
+    [Console]::Error.WriteLine('Screensaver settings not written: the account name has no SID')
+    exit 1
+  }
+  if (-not (Test-Path -LiteralPath "Registry::HKEY_USERS\$userSid")) {
+    [Console]::Error.WriteLine('Screensaver settings not written: no loaded registry hive for the account')
+    exit 1
+  }
+  $desktopKey = "Registry::HKEY_USERS\$userSid\Control Panel\Desktop"
+}
+$blankScreenSaver = Join-Path ([Environment]::SystemDirectory) 'scrnsave.scr'
+try {
+  $program = [string](Get-ItemProperty -LiteralPath $desktopKey -Name 'SCRNSAVE.EXE' -ErrorAction SilentlyContinue).'SCRNSAVE.EXE'
+  if (-not $program -or -not (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($program)) -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $blankScreenSaver -PathType Leaf)) {
+      throw "no screen saver program at $blankScreenSaver"
+    }
+    Set-ItemProperty -LiteralPath $desktopKey -Name 'SCRNSAVE.EXE' -Value $blankScreenSaver -Type String -ErrorAction Stop
+  }
+  Set-ItemProperty -LiteralPath $desktopKey -Name 'ScreenSaveTimeOut' -Value '600' -Type String -ErrorAction Stop
+  Set-ItemProperty -LiteralPath $desktopKey -Name 'ScreenSaveActive' -Value '1' -Type String -ErrorAction Stop
+  Set-ItemProperty -LiteralPath $desktopKey -Name 'ScreenSaverIsSecure' -Value '1' -Type String -ErrorAction Stop
+} catch {
+  [Console]::Error.WriteLine("Screensaver settings not written: $($_.Exception.Message)")
+  exit 1
+}

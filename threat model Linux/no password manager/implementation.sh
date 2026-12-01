@@ -33,14 +33,73 @@ fi
 found_pm=0
 
 # --- Native CLIs ---
-pm_bins="1password op keepassxc keepassxc-cli bitwarden bw enpass pass gopass lpass proton-pass protonpass keeper"
+# Looked for as files in the account's own directories and the system
+# directories, not through the PATH of the process running the check.
+# Nothing found is run, and nothing the account controls is followed: no
+# directory on the way down from its home may be a link, and an entry that
+# is a link (npm and Flatpak install links) counts by its name. Flatpak
+# exports an application under its ID.
+pm_bins="1password op keepassxc keepassxc-cli bitwarden bw enpass pass gopass lpass proton-pass protonpass keeper com.bitwarden.desktop org.keepassxc.KeePassXC me.proton.Pass"
 
-for bin in $pm_bins; do
-  if command -v "$bin" >/dev/null 2>&1; then
-    found_pm=1
-    break
-  fi
-done
+has_pm_bin() {
+  for bin in $pm_bins; do
+    if [ -L "$1/$bin" ] || { [ -f "$1/$bin" ] && [ -x "$1/$bin" ]; }; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+no_link_below_home() {
+  _rest="${1#"$user_home"/}"
+  _dir="$user_home"
+  _ifs=$IFS
+  IFS=/
+  set -f
+  for _part in $_rest; do
+    _dir="$_dir/$_part"
+    if [ -L "$_dir" ] || [ ! -d "$_dir" ]; then
+      set +f
+      IFS=$_ifs
+      return 1
+    fi
+  done
+  set +f
+  IFS=$_ifs
+  return 0
+}
+
+has_account_pm_bin() {
+  no_link_below_home "$1" && has_pm_bin "$1"
+}
+
+# The account's npm global prefix, read from its ~/.npmrc (npm is not run)
+# when that is a regular file of the account's, counts only below its home.
+npm_bin=""
+npmrc="$user_home/.npmrc"
+if [ -f "$npmrc" ] && [ ! -L "$npmrc" ] && [ "$(stat -c %u "$npmrc" 2>/dev/null)" = "$(stat -c %u "$user_home" 2>/dev/null)" ]; then
+  npm_prefix=$(sed -n 's/^[[:space:]]*prefix[[:space:]]*=[[:space:]]*//p' "$npmrc" | tail -n 1 | tr -d "\"'\r")
+  case "$npm_prefix" in
+    "~/"*) npm_prefix="$user_home/${npm_prefix#"~/"}" ;;
+    "\${HOME}/"*) npm_prefix="$user_home/${npm_prefix#"\${HOME}/"}" ;;
+    "\$HOME/"*) npm_prefix="$user_home/${npm_prefix#"\$HOME/"}" ;;
+  esac
+  case "$npm_prefix" in
+    *..*) ;;
+    "$user_home"/?*) npm_bin="$npm_prefix/bin" ;;
+  esac
+fi
+
+if has_account_pm_bin "$user_home/.local/bin" || has_account_pm_bin "$user_home/bin" || has_account_pm_bin "$user_home/.cargo/bin" || has_account_pm_bin "$user_home/.local/share/flatpak/exports/bin" || { [ -n "$npm_bin" ] && has_account_pm_bin "$npm_bin"; }; then
+  found_pm=1
+else
+  for dir in /usr/local/bin /usr/local/sbin /usr/bin /usr/sbin /bin /sbin /snap/bin /var/lib/flatpak/exports/bin; do
+    if has_pm_bin "$dir"; then
+      found_pm=1
+      break
+    fi
+  done
+fi
 
 if [ "$found_pm" -eq 1 ]; then
     exit 0
