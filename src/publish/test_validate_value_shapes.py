@@ -482,5 +482,135 @@ class CallerCheckParams(unittest.TestCase):
                 self.assertIn(reason, result.stdout, name)
 
 
+class WriterJoinAndLineageParams(unittest.TestCase):
+    """The time-bounded writer join, the inline command shells, the
+    precommand wrappers, the index download's shape and the credential
+    classes' own clients."""
+
+    def test_the_published_values(self):
+        data = json.loads(PARAMS.read_text())
+        self.assertEqual(data["fim_writer_band_window_secs"], 300)
+        self.assertNotIn("fim_transient_lifetime_tolerance_ms", data)
+        self.assertEqual(data["package_index_download_inbound_ratio"], 2)
+        self.assertNotIn("crates.io", data["package_index_hosts"])
+        self.assertIn("index.crates.io", data["package_index_hosts"])
+        for shell in ("sh", "yash", "rbash", "oksh", "loksh", "posh", "hush"):
+            self.assertIn(shell, data["inline_command_shells"]["posix"])
+        self.assertEqual(data["inline_command_shells"]["cmd"], ["cmd"])
+        wrappers = {name for entry in data["precommand_wrappers"] for name in entry["names"]}
+        for name in ("timeout", "gtimeout", "env", "nohup", "sudo", "doas", "busybox", "xargs", "lockf",
+                     "nice", "ionice", "stdbuf", "script", "su", "wsl", "chroot", "exec", "command"):
+            self.assertIn(name, wrappers)
+        self.assertNotIn("ssh", wrappers)
+        for label, entry in data["credential_native_services"].items():
+            self.assertIn("client_images", entry, label)
+            self.assertIn("client_argv", entry, label)
+        ssh = data["credential_native_services"]["ssh"]
+        self.assertIn("/usr/bin/ssh", ssh["client_images"])
+        self.assertEqual(ssh["client_argv"]["refused_options"], ["A", "F", "R"])
+        self.assertIn("forwardagent", ssh["client_argv"]["refused_config_keys"])
+
+    def test_refused_values_name_their_key(self):
+        def top(key, value):
+            def mutate(data):
+                data[key] = value
+            return mutate
+
+        def drop(key):
+            def mutate(data):
+                del data[key]
+            return mutate
+
+        def drop_dialect(data):
+            del data["inline_command_shells"]["cmd"]
+
+        def shells(dialect, value):
+            def mutate(data):
+                data["inline_command_shells"][dialect] = value
+            return mutate
+
+        def clients(label, value):
+            def mutate(data):
+                data["credential_native_services"][label]["client_images"] = value
+            return mutate
+
+        def no_clients(label):
+            def mutate(data):
+                del data["credential_native_services"][label]["client_images"]
+            return mutate
+
+        def wrapper_entry(drop_key=None, **fields):
+            def mutate(data):
+                entry = {"names": ["probe-wrapper"], "value_options": [], "leading_operands": 0,
+                         "command_string_options": [], "operands": "command"}
+                entry.update(fields)
+                if drop_key:
+                    del entry[drop_key]
+                data["precommand_wrappers"].append(entry)
+            return mutate
+
+        def argv_entry(drop=False, **fields):
+            def mutate(data):
+                ssh = data["credential_native_services"]["ssh"]
+                if drop:
+                    del ssh["client_argv"]
+                else:
+                    ssh["client_argv"].update(fields)
+            return mutate
+
+        cases = {
+            "window missing": (drop("fim_writer_band_window_secs"), "fim_writer_band_window_secs"),
+            "window zero": (top("fim_writer_band_window_secs", 0), "fim_writer_band_window_secs"),
+            "window above a day": (top("fim_writer_band_window_secs", 86401), "fim_writer_band_window_secs"),
+            "window a boolean": (top("fim_writer_band_window_secs", True), "fim_writer_band_window_secs"),
+            "a retired key": (top("fim_transient_lifetime_tolerance_ms", 500), "fim_transient_lifetime_tolerance_ms"),
+            "ratio missing": (drop("package_index_download_inbound_ratio"), "package_index_download_inbound_ratio"),
+            "ratio zero": (top("package_index_download_inbound_ratio", 0), "package_index_download_inbound_ratio"),
+            "ratio a float": (top("package_index_download_inbound_ratio", 2.5), "package_index_download_inbound_ratio"),
+            "ssh as a shell": (shells("posix", ["sh", "ssh"]), "inline_command_shells"),
+            "wrappers missing": (drop("precommand_wrappers"), "precommand_wrappers"),
+            "no wrapper": (top("precommand_wrappers", []), "precommand_wrappers"),
+            "ssh as a wrapper": (wrapper_entry(names=["ssh"]), "precommand_wrappers"),
+            "a shell as a wrapper": (wrapper_entry(names=["bash"]), "precommand_wrappers"),
+            "eval as a wrapper": (wrapper_entry(names=["eval"]), "precommand_wrappers"),
+            "a wrapper with a path": (wrapper_entry(names=["/usr/bin/env"]), "precommand_wrappers"),
+            "a wrapper listed twice": (wrapper_entry(names=["timeout"]), "precommand_wrappers"),
+            "an option without a dash": (wrapper_entry(value_options=["u"]), "precommand_wrappers"),
+            "an option listed twice": (wrapper_entry(value_options=["-c"], command_string_options=["-c"]), "precommand_wrappers"),
+            "too many leading operands": (wrapper_entry(leading_operands=4), "precommand_wrappers"),
+            "an unknown operands kind": (wrapper_entry(operands="script"), "precommand_wrappers"),
+            "a wrapper key missing": (wrapper_entry(drop_key="operands"), "precommand_wrappers"),
+            "client argv missing": (argv_entry(drop=True), "client_argv"),
+            "a long client option": (argv_entry(flag_options=["AA"]), "client_argv"),
+            "a client option in both lists": (argv_entry(value_options=["A", "o"]), "client_argv"),
+            "a refused option outside the grammar": (argv_entry(refused_options=["Z"]), "client_argv"),
+            "a config option that takes no value": (argv_entry(config_option="A"), "client_argv"),
+            "an uppercase config key": (argv_entry(refused_config_keys=["ForwardAgent"]), "client_argv"),
+            "a parent with an extension": (argv_entry(band_flow_parents=["git.exe"]), "client_argv"),
+            "client images without a grammar": (argv_entry(flag_options=[], value_options=[], refused_options=[],
+                                                           config_option="", refused_config_keys=[],
+                                                           config_off_values=[]), "client_argv"),
+            "shells missing": (drop("inline_command_shells"), "inline_command_shells"),
+            "a dialect missing": (drop_dialect, "inline_command_shells"),
+            "no posix shell": (shells("posix", []), "inline_command_shells"),
+            "a shell with a path": (shells("posix", ["/bin/sh"]), "inline_command_shells"),
+            "a shell with an extension": (shells("cmd", ["cmd.exe"]), "inline_command_shells"),
+            "an uppercase shell": (shells("powershell", ["PowerShell"]), "inline_command_shells"),
+            "a shell in two dialects": (shells("cmd", ["sh"]), "inline_command_shells"),
+            "client images missing": (no_clients("ssh"), "credential_native_services"),
+            "a relative client image": (clients("ssh", ["usr/bin/ssh"]), "client_images"),
+            "an uppercase client image": (clients("ssh", ["/usr/bin/SSH"]), "client_images"),
+            "a backslash client image": (clients("ssh", ["c:\\windows\\system32\\openssh\\ssh.exe"]), "client_images"),
+            "a parent segment in a client image": (clients("ssh", ["/usr/bin/../ssh"]), "client_images"),
+            "a directory as a client image": (clients("ssh", ["/usr/bin/"]), "client_images"),
+            "a repeated client image": (clients("ssh", ["/usr/bin/ssh", "/usr/bin/ssh"]), "client_images"),
+        }
+        for name, (mutate, reason) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

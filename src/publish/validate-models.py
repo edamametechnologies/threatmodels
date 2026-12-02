@@ -1744,6 +1744,9 @@ def validate_cve_detection_params(filename: str) -> None:
         # compared exactly with a session's destination name. A host that
         # also takes uploads (npm's registry) does not belong here.
         'package_index_hosts',
+        # How many times its outbound bytes a flow to a package index host
+        # must receive to read as the package manager's download from it.
+        'package_index_download_inbound_ratio',
         # 2.3.2: the registrable domains one service operates under (PyPI's
         # index and its file host): a human's grant of one member covers the
         # others in the divergence policy.
@@ -1857,6 +1860,18 @@ def validate_cve_detection_params(filename: str) -> None:
         # over from them (Windows): names, and prefixes below the machine's
         # Program Files directory, which only an administrator writes.
         'own_check_creator_images',
+        # How far from a packaged application's write of its own platform
+        # credential store, in seconds, a flow of the writer that the anomaly
+        # band labelled still corroborates the write.
+        'fim_writer_band_window_secs',
+        # The shells whose command-string option makes the local shell run a
+        # command line (`sh -c`, `cmd /c`, `powershell -Command`), by quoting
+        # dialect.
+        'inline_command_shells',
+        # The programs that run another program given on their command line
+        # (`timeout`, `env`, `sudo`, ...), with each one's options: the
+        # lineage reader reads the program they run.
+        'precommand_wrappers',
     }
     allowed_check_keys = {'severity', 'description', 'reference'}
     # Corroboration Risk Score signal weights. Every key is required so a
@@ -2281,13 +2296,20 @@ def validate_cve_detection_params(filename: str) -> None:
 
     def validate_credential_native_services(value, key_name: str, cloud_providers) -> None:
         # Label-keyed { included_path_suffixes, excluded_path_suffixes, ports,
-        # domain_suffixes, asn_owners, cloud_provider, agent_type }: the
-        # services a credential class is used with (the detector's
-        # credential_misrouted check). Keys are sensitive-path labels; every
-        # entry carries every field (born complete).
+        # domain_suffixes, asn_owners, cloud_provider, agent_type,
+        # client_images, client_argv }: the services a credential class is
+        # used with (the detector's credential_misrouted check), the class's
+        # own protocol clients by image path, and how their command line is
+        # read. Keys are sensitive-path labels; every entry carries every
+        # field (born complete).
         expected_subkeys = {
             'included_path_suffixes', 'excluded_path_suffixes', 'ports',
             'domain_suffixes', 'asn_owners', 'cloud_provider', 'agent_type',
+            'client_images', 'client_argv',
+        }
+        argv_keys = {
+            'flag_options', 'value_options', 'refused_options', 'config_option',
+            'refused_config_keys', 'config_off_values', 'band_flow_parents',
         }
         if not isinstance(value, dict) or not value:
             raise ValueError(f"'{key_name}' must be a non-empty dict keyed by sensitive-path label")
@@ -2317,6 +2339,58 @@ def validate_cve_detection_params(filename: str) -> None:
                 )
             if not isinstance(sub['agent_type'], str):
                 raise ValueError(f"{key_name}['{label}']['agent_type'] must be a string")
+            # A client image relieves a credential its own client used, and
+            # only with the platform's signature verdict beside it: each one
+            # is a whole, absolute, lowercase image path with '/' separators
+            # (a POSIX path, or a drive path such as 'c:/windows/...'), no
+            # empty, '.' or '..' component, at most once.
+            clients = sub['client_images']
+            validate_string_list(clients, f"{key_name}['{label}']['client_images']")
+            if len(set(clients)) != len(clients):
+                raise ValueError(f"{key_name}['{label}']['client_images'] must not repeat an image")
+            for i, image in enumerate(clients):
+                where = f"{key_name}['{label}']['client_images'][{i}]"
+                drive = re.fullmatch(r"[a-z]:/.+", image) is not None
+                if image != image.strip() or image != image.lower() or '\\' in image \
+                        or not (image.startswith('/') or drive) or image.endswith('/'):
+                    raise ValueError(
+                        f"{where} must be an absolute, lowercase image path with '/' separators; got {image!r}")
+                components = image.split('/')[1:]
+                if any(component in ('', '.', '..') for component in components):
+                    raise ValueError(f"{where} must have no empty, '.' or '..' component; got {image!r}")
+            # The client's command line: its short options without a value
+            # and with one (single characters, in one list only), the ones
+            # that refuse the relief (known options), the option whose value
+            # is a configuration line ('' for none, else one that takes a
+            # value), the configuration keys that refuse it unless set to one
+            # of the off values (lowercase), and the parent programs that may
+            # run it on a band flow (lowercase file names, no path or
+            # extension). A class with client images reads them: its grammar
+            # is not empty.
+            argv = sub['client_argv']
+            where = f"{key_name}['{label}']['client_argv']"
+            if not isinstance(argv, dict) or set(argv) != argv_keys:
+                raise ValueError(f"{where} must carry exactly the keys {sorted(argv_keys)}")
+            for key in sorted(argv_keys - {'config_option'}):
+                validate_string_list(argv[key], f"{where}['{key}']")
+            letters = argv['flag_options'] + argv['value_options']
+            if any(len(letter) != 1 or not letter.isalnum() for letter in letters):
+                raise ValueError(f"{where} options must be single letters or digits")
+            if len(set(letters)) != len(letters):
+                raise ValueError(f"{where} must list an option once, with or without a value")
+            if not set(argv['refused_options']) <= set(letters):
+                raise ValueError(f"{where}['refused_options'] must be options of the grammar")
+            config_option = argv['config_option']
+            if not isinstance(config_option, str) or (config_option and config_option not in argv['value_options']):
+                raise ValueError(f"{where}['config_option'] must be '' or an option that takes a value")
+            for key in ('refused_config_keys', 'config_off_values', 'band_flow_parents'):
+                for entry in argv[key]:
+                    if not re.fullmatch(r'[a-z0-9][a-z0-9_+.-]*', entry) or entry.endswith('.exe'):
+                        raise ValueError(f"{where}['{key}'] entries must be lowercase words; got {entry!r}")
+            if (argv['refused_config_keys'] or argv['config_off_values']) and not config_option:
+                raise ValueError(f"{where} lists configuration keys without a configuration option")
+            if clients and not letters:
+                raise ValueError(f"{where} must carry the grammar of the client images it reads")
 
     def validate_software_distribution_backends(value, key_name: str) -> None:
         # Trusted vendor software-distribution backends (GitHub / Fastly /
@@ -3501,6 +3575,95 @@ def validate_cve_detection_params(filename: str) -> None:
         if name != name.strip() or name != name.lower() or not name.endswith('.exe') \
                 or len(name) <= len('.exe') or any(ch in name for ch in '/\\:'):
             raise ValueError(f"{where} must be one lowercase file name ending in '.exe'; got {name!r}")
+
+    # How far from a packaged application's write of its own platform
+    # credential store a flow of the writer the anomaly band labelled still
+    # corroborates it, between a second and a day (zero would drop every such
+    # corroboration, and a day is the span the anomalous list keeps).
+    band_window = data['fim_writer_band_window_secs']
+    if isinstance(band_window, bool) or not isinstance(band_window, int) \
+            or not 1 <= band_window <= 86400:
+        raise ValueError("fim_writer_band_window_secs must be an integer between 1 and 86400")
+
+    # A package manager's download from its index receives more than it
+    # sends: at least once its outbound bytes, at most a thousand times.
+    inbound_ratio = data['package_index_download_inbound_ratio']
+    if isinstance(inbound_ratio, bool) or not isinstance(inbound_ratio, int) \
+            or not 1 <= inbound_ratio <= 1000:
+        raise ValueError("package_index_download_inbound_ratio must be an integer between 1 and 1000")
+
+    # Programs whose arguments run on another host (ssh, rsh, mosh) are
+    # neither inline shells nor precommand wrappers.
+    remote_command_clients = {'ssh', 'rsh', 'mosh'}
+
+    # The shells whose command-string option runs a command line in the
+    # local shell, by quoting dialect: every dialect present, each a list of
+    # distinct lowercase program names without a path or an extension, and
+    # a name in one dialect only. The POSIX dialect is not empty.
+    inline_shells = data['inline_command_shells']
+    validate_exact_keys(inline_shells, 'inline_command_shells', {'posix', 'cmd', 'powershell'})
+    seen_shells = set()
+    for dialect in ('posix', 'cmd', 'powershell'):
+        names = inline_shells[dialect]
+        validate_string_list(names, f"inline_command_shells['{dialect}']")
+        for name in names:
+            if not name or name != name.strip().lower() or any(c in name for c in '/\\ .'):
+                raise ValueError(
+                    f"inline_command_shells['{dialect}'] entries must be lowercase program names "
+                    f"without a path or an extension; got {name!r}")
+            if name in seen_shells:
+                raise ValueError(f"inline_command_shells lists {name!r} twice")
+            if name in remote_command_clients:
+                raise ValueError(f"inline_command_shells must not list {name!r}: its arguments run on another host")
+            seen_shells.add(name)
+    if not inline_shells['posix']:
+        raise ValueError("inline_command_shells['posix'] must not be empty")
+
+    # The precommand wrappers: each entry names one or more lowercase program
+    # names (no path, no extension, in one entry only, no inline shell), the
+    # options that take a value, the operands before the program they run
+    # (`timeout`'s duration, `chroot`'s root), the options whose value is a
+    # command line (`su -c`), and what their remaining operands are: a
+    # program and its arguments (`command`), one command line (`command_line`,
+    # `watch`), or neither (`none`, `su`'s user).
+    wrappers = data['precommand_wrappers']
+    if not isinstance(wrappers, list) or not wrappers:
+        raise ValueError("precommand_wrappers must be a non-empty list")
+    seen_wrappers = set()
+    option_pattern = re.compile(r'(-[A-Za-z0-9]|-[a-z][a-z0-9_]+|--[a-z0-9][a-z0-9-]*)')
+    for i, entry in enumerate(wrappers):
+        where = f"precommand_wrappers[{i}]"
+        validate_exact_keys(entry, where, {
+            'names', 'value_options', 'leading_operands', 'command_string_options', 'operands'})
+        validate_string_list(entry['names'], f"{where}['names']")
+        if not entry['names']:
+            raise ValueError(f"{where}['names'] must not be empty")
+        for name in entry['names']:
+            if not re.fullmatch(r'[a-z0-9][a-z0-9_+-]*', name):
+                raise ValueError(
+                    f"{where}['names'] entries must be lowercase program names without a path or an "
+                    f"extension; got {name!r}")
+            if name in seen_wrappers:
+                raise ValueError(f"precommand_wrappers lists {name!r} twice")
+            if name in seen_shells or name == 'eval':
+                raise ValueError(f"precommand_wrappers must not list {name!r}: it is read as an inline shell")
+            if name in remote_command_clients:
+                raise ValueError(f"precommand_wrappers must not list {name!r}: its arguments run on another host")
+            seen_wrappers.add(name)
+        options = set()
+        for key in ('value_options', 'command_string_options'):
+            validate_string_list(entry[key], f"{where}['{key}']")
+            for option in entry[key]:
+                if not option_pattern.fullmatch(option):
+                    raise ValueError(f"{where}['{key}'] entries must be options ('-x', '-name', '--name'); got {option!r}")
+                if option in options:
+                    raise ValueError(f"{where} lists the option {option!r} twice")
+                options.add(option)
+        leading = entry['leading_operands']
+        if isinstance(leading, bool) or not isinstance(leading, int) or not 0 <= leading <= 3:
+            raise ValueError(f"{where}['leading_operands'] must be an integer between 0 and 3")
+        if entry['operands'] not in ('command', 'command_line', 'none'):
+            raise ValueError(f"{where}['operands'] must be 'command', 'command_line' or 'none'")
 
     # The directories a store owned by lock may never be (2.3.3): the
     # parents of users' roots (homes, per-user runtime directories), the
