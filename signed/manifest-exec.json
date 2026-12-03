@@ -2,13 +2,13 @@
   "branch": "main",
   "files": {
     "threatmodel-Android.json": "e49264c3ba9b248a0c4a4dd3407136ee773ef04c3619a1be9795070fcc14012b",
-    "threatmodel-Linux.json": "f748e7c2ae15aa47f25f18b502bfee066cf1294b4931f52e98ddf605b6aa521f",
+    "threatmodel-Linux.json": "c717a31e3266111187f80b15a27797b8321416416e9b569ed88ebc49f8953dfe",
     "threatmodel-Windows.json": "e092d565761744ae42ee719edec7598d6c46cd7ef40ee50d092ade0560b665c7",
     "threatmodel-iOS.json": "29c3d538da9ec7cabe265794de3d52f0b36689bd695250212eed136277f9c280",
     "threatmodel-macOS.json": "e8440db4e215df29c8d7c7e2f3532c4f9ce972a1627b50a91acda8ae82279256"
   },
   "format": 1,
-  "issued_at": "2026-12-01T16:10:59Z",
+  "issued_at": "2026-12-03T13:06:30Z",
   "scope": "exec",
-  "sequence": 1796141459
+  "sequence": 1796303190
 }
