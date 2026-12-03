@@ -79,10 +79,12 @@ npm_bin=""
 npmrc="$user_home/.npmrc"
 if [ -f "$npmrc" ] && [ ! -L "$npmrc" ] && [ "$(stat -c %u "$npmrc" 2>/dev/null)" = "$(stat -c %u "$user_home" 2>/dev/null)" ]; then
   npm_prefix=$(sed -n 's/^[[:space:]]*prefix[[:space:]]*=[[:space:]]*//p' "$npmrc" | tail -n 1 | tr -d "\"'\r")
+  # The prefix is cut by length, not with a quoted pattern inside ${var#...}:
+  # older dash (Ubuntu 18.04, 20.04) and busybox sh misparse that form.
   case "$npm_prefix" in
-    "~/"*) npm_prefix="$user_home/${npm_prefix#"~/"}" ;;
-    "\${HOME}/"*) npm_prefix="$user_home/${npm_prefix#"\${HOME}/"}" ;;
-    "\$HOME/"*) npm_prefix="$user_home/${npm_prefix#"\$HOME/"}" ;;
+    '~/'*) npm_prefix="$user_home/$(printf '%s' "$npm_prefix" | cut -c3-)" ;;
+    '${HOME}/'*) npm_prefix="$user_home/$(printf '%s' "$npm_prefix" | cut -c9-)" ;;
+    '$HOME/'*) npm_prefix="$user_home/$(printf '%s' "$npm_prefix" | cut -c7-)" ;;
   esac
   case "$npm_prefix" in
     *..*) ;;
