@@ -1,0 +1,13 @@
+# Code owners.
+#
+# The required checks of main run the workflow files of the pull request
+# they check, so a change under .github/ can change what a check does, or
+# add a second workflow that reports a check of the same name. The
+# Validation ruleset requires a code owner's review for such a change.
+# This file is under .github/ too, so it is owned the same way.
+#
+# The owner is a personal login (or a team of people). Never the account
+# that opens the automated pull requests, nor one whose token a workflow
+# holds: it cannot approve the pull requests it opens, and a workflow
+# holding its token could approve the others.
+/.github/ @franklyonnet

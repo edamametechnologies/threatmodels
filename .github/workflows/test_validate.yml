@@ -112,6 +112,12 @@ jobs:
            exit 1
          fi
 
+     # The value-shape allowlist (every client compiles the shapes with Rust's
+     # regex crate): each refused and each accepted form, and the command on
+     # a copy of the published file with a refused shape.
+     - name: Test the secret value-shape validator
+       run: python3 src/publish/test_validate_value_shapes.py
+
      - name: Validate CVE detection params
        id: validate_cve_params
        run: |
