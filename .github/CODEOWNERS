@@ -1,4 +1,4 @@
-# Code owners.
+# Code owners (proof of the code-owner review; this pull request is closed unmerged).
 #
 # The required checks of main run the workflow files of the pull request
 # they check, so a change under .github/ can change what a check does, or
