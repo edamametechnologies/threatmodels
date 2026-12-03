@@ -226,6 +226,44 @@ class ValidatorCommand(unittest.TestCase):
                 self.assertIn(reason, result.stdout, name)
 
 
+class CiRunnerJobHostKeys(unittest.TestCase):
+    """The runner process whose descendants are the job: never empty, and
+    every entry a runner process the relief list names."""
+
+    def test_a_refused_job_host_value_fails(self):
+        def hosts(value):
+            def mutate(data):
+                data["ci_runner_job_host_name_prefixes"] = value
+            return mutate
+
+        def launchers(value):
+            def mutate(data):
+                data["ci_runner_launcher_image_patterns"] = value
+            return mutate
+
+        for name, mutate in {
+            "an upper-case launcher": launchers(["/Hosted-Compute-Agent"]),
+            "a launcher with a backslash": launchers(["\\runnerservice.exe"]),
+            "a launcher without a leading slash": launchers(["externals/node"]),
+        }.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("ci_runner_launcher_image_patterns", result.stdout, name)
+
+        cases = {
+            "empty": hosts([]),
+            "upper-case": hosts(["Runner.Worker"]),
+            "a path": hosts(["bin/runner.worker"]),
+            "not a runner process": hosts(["node"]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("ci_runner_job_host_name_prefixes", result.stdout, name)
+
+
 class WixBurnLayoutKeys(unittest.TestCase):
     """The layout keys the WiX Burn layout grade reads: the folder's name
     wrapping, the engine directories, the executable extensions."""

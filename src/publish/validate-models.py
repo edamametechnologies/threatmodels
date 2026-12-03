@@ -1502,6 +1502,8 @@ def validate_cve_detection_params(filename: str) -> None:
         'secret_content_network_command_tokens',
         'secret_content_script_extensions',
         'recent_sensitive_open_file_ttl_secs',
+        'ci_runner_job_host_name_prefixes',
+        'ci_runner_launcher_image_patterns',
         'ci_runner_process_name_prefixes',
         'ci_runner_workspace_path_patterns',
         'ci_workspace_path_patterns',
@@ -3100,6 +3102,8 @@ def validate_cve_detection_params(filename: str) -> None:
             "'session_binding_idle_transcript_secs' must be between 60 and 604800")
 
     for list_key in (
+        'ci_runner_job_host_name_prefixes',
+        'ci_runner_launcher_image_patterns',
         'ci_runner_process_name_prefixes',
         'ci_workspace_path_patterns',
         'keychain_transactional_filename_patterns',
@@ -3151,6 +3155,27 @@ def validate_cve_detection_params(filename: str) -> None:
         'project_tool_config_files',
     ):
         validate_string_list(data[list_key], list_key)
+    # The runner process whose descendants are the job: an ancestor matching
+    # one makes a runner-named process part of the job, so the CI runner
+    # relief refuses it. With an empty list no ancestor could be told apart
+    # (the core then refuses the relief altogether), so the file is refused;
+    # each entry must name a runner process, or it would never be read as one.
+    job_hosts = data['ci_runner_job_host_name_prefixes']
+    if not job_hosts:
+        raise ValueError("ci_runner_job_host_name_prefixes must not be empty")
+    runner_prefixes = [p.lower() for p in data['ci_runner_process_name_prefixes'] if p]
+    for entry in job_hosts:
+        if not entry or entry != entry.lower() or '/' in entry or '\\' in entry:
+            raise ValueError(f"ci_runner_job_host_name_prefixes entry {entry!r} must be a lower-case bare name prefix")
+        if not any(entry.startswith(prefix) for prefix in runner_prefixes):
+            raise ValueError(
+                f"ci_runner_job_host_name_prefixes entry {entry!r} must be covered by ci_runner_process_name_prefixes")
+    # The runner's own launchers (the hosted compute agent, the self-hosted
+    # runner service and its bundled runtime), matched as a substring of the
+    # lower-cased, '/'-separated image path of an ancestor.
+    for entry in data['ci_runner_launcher_image_patterns']:
+        if not entry or entry != entry.lower() or '\\' in entry or not entry.startswith('/'):
+            raise ValueError(f"ci_runner_launcher_image_patterns entry {entry!r} must be a lower-case '/'-separated path fragment starting with '/'")
     for entry in data['project_tool_config_files']:
         if not entry or entry != entry.lower() or entry.startswith('/') or '\\' in entry or entry.endswith('/'):
             raise ValueError(f"project_tool_config_files entry {entry!r} must be a relative, lower-case, '/'-separated file path")
