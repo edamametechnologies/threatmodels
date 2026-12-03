@@ -236,6 +236,21 @@ class CiRunnerJobHostKeys(unittest.TestCase):
                 data["ci_runner_job_host_name_prefixes"] = value
             return mutate
 
+        def launchers(value):
+            def mutate(data):
+                data["ci_runner_launcher_image_patterns"] = value
+            return mutate
+
+        for name, mutate in {
+            "an upper-case launcher": launchers(["/Hosted-Compute-Agent"]),
+            "a launcher with a backslash": launchers(["\\runnerservice.exe"]),
+            "a launcher without a leading slash": launchers(["externals/node"]),
+        }.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("ci_runner_launcher_image_patterns", result.stdout, name)
+
         cases = {
             "empty": hosts([]),
             "upper-case": hosts(["Runner.Worker"]),
