@@ -612,5 +612,43 @@ class WriterJoinAndLineageParams(unittest.TestCase):
                 self.assertIn(reason, result.stdout, name)
 
 
+class EvaluatorCheckoutRootMarkers(unittest.TestCase):
+    """The entry a repository checkout creates at the root of the tree it
+    lays down (evaluator integrity, 2.3.4): bare lower-case names."""
+
+    def test_the_published_values(self):
+        data = json.loads(PARAMS.read_text())
+        self.assertEqual(data["evaluator_checkout_root_markers"], [".git"])
+
+    def test_refused_values_name_their_key(self):
+        key = "evaluator_checkout_root_markers"
+
+        def top(value):
+            def mutate(data):
+                data[key] = value
+            return mutate
+
+        def drop(data):
+            del data[key]
+
+        cases = {
+            "missing": drop,
+            "empty": top([]),
+            "not a list": top(".git"),
+            "not a string": top([1]),
+            "an empty name": top([""]),
+            "an uppercase name": top([".GIT"]),
+            "a path": top(["repo/.git"]),
+            "a backslash path": top(["repo\\.git"]),
+            "padded": top([" .git"]),
+            "a parent segment": top([".."]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(key, result.stdout, name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

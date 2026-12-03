@@ -1799,6 +1799,11 @@ def validate_cve_detection_params(filename: str) -> None:
         'evaluator_materialisation_measurement_divisor',
         'evaluator_materialisation_burst_secs',
         'evaluator_session_attribution_slack_secs',
+        # The entry a repository checkout creates at the root of the tree it
+        # lays down, before the tree's files (`.git`): the checkout's own
+        # writes in a tree born in the window are not edits of an evaluator
+        # (2.3.4).
+        'evaluator_checkout_root_markers',
         # How long after a transcript's last line a file write the monitor
         # stamped (observation time, after its coalescer) still belongs to
         # that session.
@@ -3202,6 +3207,16 @@ def validate_cve_detection_params(filename: str) -> None:
         for entry in data[list_key]:
             if '/' in entry:
                 raise ValueError(f"{list_key} entry {entry!r} is one directory name, without '/'")
+    # Compared for equality with the lower-cased last component of a created
+    # path. An empty list relieves nothing, but no checkout would then be
+    # recognised: at least one name.
+    validate_string_list(data['evaluator_checkout_root_markers'], 'evaluator_checkout_root_markers')
+    if not data['evaluator_checkout_root_markers']:
+        raise ValueError("evaluator_checkout_root_markers must not be empty")
+    for entry in data['evaluator_checkout_root_markers']:
+        if (not entry or entry != entry.lower() or entry != entry.strip() or '/' in entry
+                or '\\' in entry or entry in ('.', '..')):
+            raise ValueError(f"evaluator_checkout_root_markers entry {entry!r} must be one lower-case file or directory name")
     for entry in data['measurement_harness_directory_paths']:
         if entry.startswith('/') or entry.endswith('/'):
             raise ValueError(f"measurement_harness_directory_paths entry {entry!r} has no leading or trailing '/'")
