@@ -93,14 +93,10 @@ jobs:
           wait_for_api: true
           wait_repository: edamametechnologies/edamame_core
           wait_for_https: true
+          # No attack-pattern detector here: its strict gating needs the
+          # LLM adjudicator's key, which this public repository does not
+          # hold. Capture and the auto-whitelist still watch the job.
           packet_capture: true
-          vulnerability_detection: true
-          vulnerability_detection_interval: "60"
-          agentic_mode: analyze
-          agentic_provider: edamame
-          agentic_interval: 600
-        env:
-          EDAMAME_LLM_API_KEY: ${{ secrets.EDAMAME_LLM_API_KEY }}
 
       # The pull request's merge commit and its first parent (the base), to
       # see what the merge changes; for a dispatch, the two refs given.
@@ -403,5 +399,3 @@ jobs:
         with:
           dump_sessions_log: true
           promote_exceptions: ${{ vars.EDAMAME_AUTO_WHITELIST_PROMOTE_EXCEPTIONS }}
-          dump_vulnerability_findings: true
-          exit_on_vulnerability_findings: true
