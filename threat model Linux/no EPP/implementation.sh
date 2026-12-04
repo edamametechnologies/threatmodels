@@ -1,5 +1,3 @@
-#!/bin/sh
-
 service_active() {
   # systemd, sysvinit, openrc
   if command -v systemctl >/dev/null 2>&1; then
@@ -89,6 +87,15 @@ has_eset() {
   return 1
 }
 
+has_clamav() {
+  # ClamAV daemon (service name varies by distro)
+  service_active "clamav-daemon" && return 0
+  service_active "clamd" && return 0
+  service_active "clamd@scan" && return 0
+  pgrep -x clamd >/dev/null 2>&1 && return 0
+  return 1
+}
+
 if ! (
   has_sentinelone ||
   has_crowdstrike   ||
@@ -98,7 +105,8 @@ if ! (
   has_cisco_secure_endpoint ||
   has_sophos        ||
   has_cylance       ||
-  has_eset
+  has_eset          ||
+  has_clamav
 ); then
   echo "epp_disabled"
 fi

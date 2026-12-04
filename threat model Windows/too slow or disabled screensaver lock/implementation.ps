@@ -1,4 +1,20 @@
-$screensaverTimeout = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'ScreenSaveTimeOut' -ErrorAction SilentlyContinue).ScreenSaveTimeOut
-$screensaverActive = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'ScreenSaveActive' -ErrorAction SilentlyContinue).ScreenSaveActive
-$secureScreensaver = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'ScreenSaverIsSecure' -ErrorAction SilentlyContinue).ScreenSaverIsSecure
-if ($screensaverActive -eq '1' -and $secureScreensaver -eq '1' -and $screensaverTimeout -le 600) { '' } else { 'Screensaver lock is not properly configured.' }
+# The account's screensaver settings: those a policy sets, else its own.
+# The session locks only when a screen saver program is set, the screen
+# saver is active and secure, and it starts within 600 seconds. Numbers are
+# compared as numbers; a missing value fails.
+$policy = Get-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Windows\Control Panel\Desktop' -ErrorAction SilentlyContinue
+$own = Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -ErrorAction SilentlyContinue
+function Get-DesktopValue([string]$name) {
+  if ($policy -and $null -ne $policy.$name) { return [string]$policy.$name }
+  if ($own -and $null -ne $own.$name) { return [string]$own.$name }
+  return $null
+}
+$timeout = 0
+$active = 0
+$secure = 0
+$timeoutSet = [int]::TryParse((Get-DesktopValue 'ScreenSaveTimeOut'), [ref]$timeout)
+$null = [int]::TryParse((Get-DesktopValue 'ScreenSaveActive'), [ref]$active)
+$null = [int]::TryParse((Get-DesktopValue 'ScreenSaverIsSecure'), [ref]$secure)
+$program = Get-DesktopValue 'SCRNSAVE.EXE'
+$programSet = [bool]$program -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($program)) -PathType Leaf)
+if ($programSet -and $active -eq 1 -and $secure -eq 1 -and $timeoutSet -and $timeout -gt 0 -and $timeout -le 600) { '' } else { 'Screensaver lock is not properly configured.' }
