@@ -1505,6 +1505,7 @@ def validate_cve_detection_params(filename: str) -> None:
         'ci_runner_job_host_name_prefixes',
         'ci_runner_launcher_image_patterns',
         'ci_runner_process_name_prefixes',
+        'ci_runner_provisioning_daemon',
         'ci_runner_workspace_path_patterns',
         'ci_workspace_path_patterns',
         'keychain_transactional_filename_patterns',
@@ -3181,6 +3182,32 @@ def validate_cve_detection_params(filename: str) -> None:
     for entry in data['ci_runner_launcher_image_patterns']:
         if not entry or entry != entry.lower() or '\\' in entry or not entry.startswith('/'):
             raise ValueError(f"ci_runner_launcher_image_patterns entry {entry!r} must be a lower-case '/'-separated path fragment starting with '/'")
+    # The provisioning daemon's session when its kernel lineage is missing: a
+    # name the runner list covers, a parent named like sudo, and a host of
+    # the hosted compute orchestrator (one DNS label between prefix and suffix).
+    prov = data['ci_runner_provisioning_daemon']
+    if not isinstance(prov, dict) or set(prov) != {'process_name_prefixes', 'parent_image_names', 'destination_host_patterns'}:
+        raise ValueError("ci_runner_provisioning_daemon must be {process_name_prefixes, parent_image_names, destination_host_patterns}")
+    for key in ('process_name_prefixes', 'parent_image_names'):
+        validate_string_list(prov[key], f'ci_runner_provisioning_daemon.{key}')
+        if not prov[key]:
+            raise ValueError(f"ci_runner_provisioning_daemon.{key} must not be empty")
+        for entry in prov[key]:
+            if not entry or entry != entry.lower() or '/' in entry or '\\' in entry:
+                raise ValueError(f"ci_runner_provisioning_daemon.{key} entry {entry!r} must be a lower-case bare name")
+    for entry in prov['process_name_prefixes']:
+        if not any(entry.startswith(prefix) for prefix in runner_prefixes):
+            raise ValueError(f"ci_runner_provisioning_daemon.process_name_prefixes entry {entry!r} must be covered by ci_runner_process_name_prefixes")
+    patterns = prov['destination_host_patterns']
+    if not isinstance(patterns, list) or not patterns:
+        raise ValueError("ci_runner_provisioning_daemon.destination_host_patterns must be a non-empty list")
+    for pattern in patterns:
+        if not isinstance(pattern, dict) or set(pattern) != {'prefix', 'suffix'}:
+            raise ValueError(f"ci_runner_provisioning_daemon.destination_host_patterns entry {pattern!r} must be {{prefix, suffix}}")
+        prefix, suffix = pattern['prefix'], pattern['suffix']
+        if (not isinstance(prefix, str) or not isinstance(suffix, str) or not prefix or prefix != prefix.lower()
+                or '.' in prefix or not suffix.startswith('.') or suffix != suffix.lower() or suffix.count('.') < 2):
+            raise ValueError(f"ci_runner_provisioning_daemon.destination_host_patterns entry {pattern!r}: a lower-case label prefix without '.', and a lower-case suffix of at least two labels starting with '.'")
     for entry in data['project_tool_config_files']:
         if not entry or entry != entry.lower() or entry.startswith('/') or '\\' in entry or entry.endswith('/'):
             raise ValueError(f"project_tool_config_files entry {entry!r} must be a relative, lower-case, '/'-separated file path")
