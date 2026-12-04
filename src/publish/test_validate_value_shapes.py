@@ -251,6 +251,24 @@ class CiRunnerJobHostKeys(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, name)
                 self.assertIn("ci_runner_launcher_image_patterns", result.stdout, name)
 
+        def provisioning(key, value):
+            def mutate(data):
+                data["ci_runner_provisioning_daemon"][key] = value
+            return mutate
+
+        for name, mutate in {
+            "a provisioning name the runner list does not cover": provisioning("process_name_prefixes", ["agentd"]),
+            "no parent names": provisioning("parent_image_names", []),
+            "a parent path": provisioning("parent_image_names", ["/usr/bin/sudo"]),
+            "a destination prefix with a dot": provisioning("destination_host_patterns", [{"prefix": "a.b-", "suffix": ".githubapp.com"}]),
+            "a one-label suffix": provisioning("destination_host_patterns", [{"prefix": "orchestrator-", "suffix": ".com"}]),
+            "no destination": provisioning("destination_host_patterns", []),
+        }.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("ci_runner_provisioning_daemon", result.stdout, name)
+
         cases = {
             "empty": hosts([]),
             "upper-case": hosts(["Runner.Worker"]),
