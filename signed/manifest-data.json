@@ -2,7 +2,7 @@
   "branch": "main",
   "files": {
     "agent-visibility-params-db.json": "7223909e3b7e2adf385dc2dc1458043e1cfb2ab7246bd14bc2612f07ee5854dc",
-    "blacklists-db.json": "a6cda9b51143a8872c348eb68048f434e2bfb358fb834bbb34db386275701564",
+    "blacklists-db.json": "559dbf73cb3743c4815e17c527e08802e587f433192184c159969ff900da8e75",
     "consent/ai-failure-export-EN.md": "66cf2acfc68965d64f1f6a8f631788f21022cab4271c2b50f7c1b76a0f9c3b34",
     "consent/ai-failure-export-FR.md": "d7382688329fc2746a6736df6d07b86888fb552068767a75f2df7286fcd5ad77",
     "consent/compliance-scanner-EN.md": "083f9895932792f7f056ca8100ad119754f213b8cec0eaded1a39c955d2831dd",
@@ -42,7 +42,7 @@
     "whitelists-db.json": "307647c3013061df0b600b6468d749e81ed5224b45a349a5e2640096e8ccc22d"
   },
   "format": 1,
-  "issued_at": "2026-12-04T18:58:21Z",
+  "issued_at": "2026-12-05T01:26:00Z",
   "scope": "data",
-  "sequence": 1796410701
+  "sequence": 1796433960
 }
