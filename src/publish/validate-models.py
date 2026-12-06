@@ -3897,12 +3897,12 @@ def validate_cve_detection_params(filename: str) -> None:
     # FP-WIN-56 (2.3.5): the layout relief reads through one download of the
     # writer's recorded parent whose first packet came at most this many
     # seconds before the writer started. Minutes, never zero (the relief
-    # would read no fetch) and never hours (a session opened long before is
-    # not the fetch of what the parent then ran).
+    # would read no fetch) and at most ten (a session opened long before is
+    # not the fetch of what the parent then ran; the published value is 300).
     fetch_age = burn['parent_fetch_max_age_secs']
-    if isinstance(fetch_age, bool) or not isinstance(fetch_age, int) or not 1 <= fetch_age <= 3600:
+    if isinstance(fetch_age, bool) or not isinstance(fetch_age, int) or not 1 <= fetch_age <= 600:
         raise ValueError(
-            "wix_burn_layout['parent_fetch_max_age_secs'] must be an integer between 1 and 3600; "
+            "wix_burn_layout['parent_fetch_max_age_secs'] must be an integer between 1 and 600; "
             f"got {fetch_age!r}"
         )
     # The OS's own program directories, from the root of a drive: a program
