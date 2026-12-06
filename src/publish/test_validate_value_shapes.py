@@ -282,9 +282,59 @@ class CiRunnerJobHostKeys(unittest.TestCase):
                 self.assertIn("ci_runner_job_host_name_prefixes", result.stdout, name)
 
 
+class CargoInstallManagerKeys(unittest.TestCase):
+    """FP-CI-35 (2.3.5): `dev_tree_markers.cargo_install_manager_basenames`,
+    the file names of the program that drives a `cargo install` target. A
+    non-empty list of plain names (no path, no surrounding whitespace); the
+    list is strict, one bad entry refuses the file."""
+
+    def test_the_published_list_is_cargo_and_cargo_exe(self):
+        data = json.loads(PARAMS.read_text())
+        self.assertEqual(data["dev_tree_markers"]["cargo_install_manager_basenames"], ["cargo", "cargo.exe"])
+
+    def test_a_refused_manager_list_fails(self):
+        def managers(value):
+            def mutate(data):
+                data["dev_tree_markers"]["cargo_install_manager_basenames"] = value
+            return mutate
+
+        def drop(data):
+            del data["dev_tree_markers"]["cargo_install_manager_basenames"]
+
+        cases = {
+            "no manager list": drop,
+            "not a list": managers("cargo"),
+            "an empty list": managers([]),
+            "an empty name": managers(["cargo", ""]),
+            "a name with surrounding whitespace": managers(["cargo", " cargo.exe"]),
+            "a path": managers(["cargo", "bin/cargo"]),
+            "a Windows path": managers(["cargo", "bin\\cargo.exe"]),
+            "not a string": managers(["cargo", 1]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("cargo_install_manager_basenames", result.stdout, name)
+
+
 class WixBurnLayoutKeys(unittest.TestCase):
     """The layout keys the WiX Burn layout grade reads: the folder's name
     wrapping, the engine directories, the executable extensions."""
+
+    def test_the_parent_fetch_age_is_at_most_ten_minutes(self):
+        # FP-WIN-56 (2.3.5): 600 s is the largest age a publication may carry
+        # (the published value is 300); one second more is refused.
+        for age, accepted in ((1, True), (300, True), (600, True), (601, False), (3600, False)):
+            def mutate(data, age=age):
+                data["wix_burn_layout"]["parent_fetch_max_age_secs"] = age
+            with self.subTest(age=age), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                if accepted:
+                    self.assertEqual(result.returncode, 0, result.stdout[-2000:])
+                else:
+                    self.assertNotEqual(result.returncode, 0, age)
+                    self.assertIn("parent_fetch_max_age_secs", result.stdout, age)
 
     def test_a_refused_layout_value_fails(self):
         def burn(key, value):
@@ -323,6 +373,11 @@ class WixBurnLayoutKeys(unittest.TestCase):
             "no read slack": (drop("executable_hash_read_slack_ms"), "wix_burn_layout"),
             "a negative read slack": (burn("executable_hash_read_slack_ms", -1), "executable_hash_read_slack_ms"),
             "a read slack over 30 s": (burn("executable_hash_read_slack_ms", 60000), "executable_hash_read_slack_ms"),
+            "no parent fetch age": (drop("parent_fetch_max_age_secs"), "wix_burn_layout"),
+            "a zero parent fetch age": (burn("parent_fetch_max_age_secs", 0), "parent_fetch_max_age_secs"),
+            "a parent fetch age of hours": (burn("parent_fetch_max_age_secs", 7200), "parent_fetch_max_age_secs"),
+            "a parent fetch age over ten minutes": (burn("parent_fetch_max_age_secs", 601), "between 1 and 600"),
+            "a parent fetch age not an integer": (burn("parent_fetch_max_age_secs", True), "parent_fetch_max_age_secs"),
             "no os_program_roots": (drop("os_program_roots"), "wix_burn_layout"),
             "empty os_program_roots": (burn("os_program_roots", []), "os_program_roots"),
             "the drive's root as an OS program root": (burn("os_program_roots", ["/"]), "os_program_roots"),
