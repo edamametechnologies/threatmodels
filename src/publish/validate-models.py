@@ -2675,7 +2675,7 @@ def validate_cve_detection_params(filename: str) -> None:
         list_keys = {
             'node_install_state_files', 'bun_lockfiles', 'bazel_workspace_files',
             'go_build_action_config_files', 'cargo_build_script_basenames',
-            'venv_interpreter_directories', 'venv_library_directories',
+            'cargo_install_manager_basenames', 'venv_interpreter_directories', 'venv_library_directories',
             'venv_package_directories',
         }
         if not isinstance(value, dict):
@@ -3808,6 +3808,7 @@ def validate_cve_detection_params(filename: str) -> None:
         'executable_extensions', 'executable_hash_max_bytes',
         'executable_hash_looks', 'executable_hash_look_interval_ms',
         'executable_hash_read_slack_ms', 'os_program_roots',
+        'parent_fetch_max_age_secs',
     })
     if not burn['staging_directories']:
         raise ValueError("wix_burn_layout['staging_directories'] must be non-empty")
@@ -3892,6 +3893,17 @@ def validate_cve_detection_params(filename: str) -> None:
         raise ValueError(
             "wix_burn_layout['executable_hash_looks'] times 'executable_hash_look_interval_ms' "
             "must not exceed 60000 ms"
+        )
+    # FP-WIN-56 (2.3.5): the layout relief reads through one download of the
+    # writer's recorded parent whose first packet came at most this many
+    # seconds before the writer started. Minutes, never zero (the relief
+    # would read no fetch) and at most ten (a session opened long before is
+    # not the fetch of what the parent then ran; the published value is 300).
+    fetch_age = burn['parent_fetch_max_age_secs']
+    if isinstance(fetch_age, bool) or not isinstance(fetch_age, int) or not 1 <= fetch_age <= 600:
+        raise ValueError(
+            "wix_burn_layout['parent_fetch_max_age_secs'] must be an integer between 1 and 600; "
+            f"got {fetch_age!r}"
         )
     # The OS's own program directories, from the root of a drive: a program
     # below one is never a bundle or its engine. Each is a directory below
