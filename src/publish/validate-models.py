@@ -3279,6 +3279,20 @@ def validate_cve_detection_params(filename: str) -> None:
     for entry in data['package_index_hosts']:
         if not re.fullmatch(r'[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+', entry):
             raise ValueError(f"package_index_hosts entry {entry!r} must be a lower-case host name, without scheme, port, path or wildcard")
+    # Shared-hosting public suffixes: compared label by label with a
+    # lower-cased destination name. The whitelist learner and the divergence
+    # grant guard read the list as a guard (an entry keeps names apart), and
+    # the learner reads the policy as unread when one entry is not a host
+    # name, so the list is strict: one bad entry refuses the file.
+    suffixes = data['shared_hosting_public_suffixes']
+    if not suffixes:
+        raise ValueError("shared_hosting_public_suffixes must be non-empty")
+    for entry in suffixes:
+        if not isinstance(entry, str) or not re.fullmatch(
+                r'[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+', entry):
+            raise ValueError(f"shared_hosting_public_suffixes entry {entry!r} must be a lower-case host name, without scheme, port, path, wildcard or surrounding dot")
+    if len(set(suffixes)) != len(suffixes):
+        raise ValueError("shared_hosting_public_suffixes has duplicates")
     # Each family is two or more registrable domains of one service; a grant
     # of one member covers the others and their subdomains, so a member may
     # not sit in two families, under another member, or at or under a

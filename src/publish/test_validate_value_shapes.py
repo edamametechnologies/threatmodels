@@ -761,5 +761,75 @@ class EvaluatorCheckoutRootMarkers(unittest.TestCase):
                 self.assertIn(key, result.stdout, name)
 
 
+class OwnershipListEntries(unittest.TestCase):
+    """The two lists the whitelist learner reads as host ownership facts:
+    `shared_hosting_public_suffixes` and
+    `destination_history.registrable_domain_second_level_labels`. The
+    learner reads them as guards and reads the policy as unread when one
+    entry is not a lower-case host name or label, so both lists are strict:
+    one bad entry refuses the file."""
+
+    def test_the_published_lists_are_host_names_and_labels(self):
+        data = json.loads(PARAMS.read_text())
+        host = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+"
+        suffixes = data["shared_hosting_public_suffixes"]
+        self.assertTrue(suffixes)
+        for entry in suffixes:
+            self.assertRegex(entry, "^" + host + "$")
+        for entry in ("app.github.dev", "azurecr.io", "devtunnels.ms", "dfs.core.windows.net",
+                      "file.core.windows.net", "queue.core.windows.net", "servicebus.windows.net",
+                      "table.core.windows.net", "vault.azure.net"):
+            self.assertIn(entry, suffixes)
+        for label in data["destination_history"]["registrable_domain_second_level_labels"]:
+            self.assertRegex(label, "^[a-z]+$")
+
+    def test_a_refused_suffix_entry_fails(self):
+        def suffixes(value):
+            def mutate(data):
+                data["shared_hosting_public_suffixes"] = value
+            return mutate
+
+        published = json.loads(PARAMS.read_text())["shared_hosting_public_suffixes"]
+        cases = {
+            "an empty list": suffixes([]),
+            "a wildcard": suffixes(published + ["*.queue.core.windows.net"]),
+            "an empty label": suffixes(published + ["queue..core.windows.net"]),
+            "a leading dot": suffixes(published + [".queue.core.windows.net"]),
+            "an uppercase letter": suffixes(published + ["Queue.core.windows.net"]),
+            "surrounding whitespace": suffixes(published + ["queue.core.windows.net "]),
+            "a path": suffixes(published + ["example.net/x"]),
+            "a port": suffixes(published + ["example.net:443"]),
+            "one label": suffixes(published + ["net"]),
+            "not a string": suffixes(published + [1]),
+            "a duplicate": suffixes(published + [published[0]]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("shared_hosting_public_suffixes", result.stdout, name)
+
+    def test_a_refused_second_level_label_fails(self):
+        def labels(value):
+            def mutate(data):
+                data["destination_history"]["registrable_domain_second_level_labels"] = value
+            return mutate
+
+        published = json.loads(PARAMS.read_text())["destination_history"]["registrable_domain_second_level_labels"]
+        cases = {
+            "an empty list": labels([]),
+            "two labels": labels(published + ["co.uk"]),
+            "an uppercase label": labels(published + ["CO"]),
+            "an empty label": labels(published + [""]),
+            "surrounding whitespace": labels(published + [" ne"]),
+            "a wildcard": labels(published + ["*"]),
+            "a hyphen": labels(published + ["n-e"]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("registrable_domain_second_level_labels", result.stdout, name)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
