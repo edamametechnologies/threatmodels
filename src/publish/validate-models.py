@@ -824,6 +824,7 @@ def validate_threat_model(filename: str) -> None:
 #     pub as_owner: Option<String>,
 #     pub process: Option<String>,
 #     pub description: Option<String>,
+#     pub unresolved_only: Option<bool>,
 # }
 # pub struct WhitelistInfo {
 #     pub name: String,
@@ -842,7 +843,7 @@ def validate_whitelist(filename: str) -> None:
     required_info_keys = {'name', 'endpoints'}
     allowed_endpoint_keys = {
         'domain', 'ip', 'port', 'protocol', 'as_number', 'as_country',
-        'as_owner', 'process', 'description'
+        'as_owner', 'process', 'description', 'unresolved_only'
     }
 
     with open(filename, 'r', encoding="utf-8") as file:
@@ -928,6 +929,16 @@ def validate_whitelist(filename: str) -> None:
                  raise ValueError(f"'process' in {path} must be a string or null")
             if 'description' in endpoint and endpoint['description'] is not None and not isinstance(endpoint['description'], str):
                 raise ValueError(f"'description' in {path} must be a string or null")
+            # Clients before 2.0.3 refuse a file that carries this key and keep
+            # the copy they hold.
+            if 'unresolved_only' in endpoint and endpoint['unresolved_only'] is not None and not isinstance(endpoint['unresolved_only'], bool):
+                raise ValueError(f"'unresolved_only' in {path} must be a boolean or null")
+            # An entry that names a network owner and neither a name nor an
+            # address applies only to destinations without a name.
+            names_owner = any(endpoint.get(k) is not None for k in ('as_number', 'as_country', 'as_owner'))
+            if names_owner and endpoint.get('domain') is None and endpoint.get('ip') is None \
+                    and endpoint.get('unresolved_only') is not True:
+                raise ValueError(f"{path} names a network owner without a name or an address: it must set 'unresolved_only'")
 
     print("Whitelist validation successful")
 
