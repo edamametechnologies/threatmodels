@@ -932,6 +932,86 @@ def validate_whitelist(filename: str) -> None:
     print("Whitelist validation successful")
 
 
+# Validate the shared-infrastructure owners against SharedInfrastructureJSON
+# (flodbadd whitelists.rs):
+# pub struct SharedInfrastructureJSON {
+#     pub date: String,
+#     pub signature: String,
+#     pub shared_infrastructure_owners: Vec<String>,
+# }
+# The list is a guard: an address entry of a whitelist never covers a named
+# destination whose AS owner contains one of its keywords, and the learner
+# never learns such an address. Clients refuse the whole file when the list is
+# empty or one entry is not a keyword they read (`owner_keyword_problem`), and
+# keep the list they hold. This check is stricter than the clients on two
+# mistakes that are still readable: a keyword shorter than
+# SHARED_INFRASTRUCTURE_OWNER_MIN_LEN (it would mark almost every network as
+# shared) and a duplicate.
+SHARED_INFRASTRUCTURE_OWNER_MIN_LEN = 3
+
+
+def owner_keyword_problem(entry):
+    """Why a client would not read `entry` as an owner keyword, or None.
+
+    The client rule (flodbadd `is_owner_keyword`): a non-empty string of
+    printable ASCII characters, none of them an uppercase letter, with no
+    space at either end. The matcher lowercases the AS owner and looks for
+    the keyword in it, so an uppercase or padded keyword would never match."""
+    if not isinstance(entry, str):
+        return "is not a string"
+    if entry == "":
+        return "is empty"
+    if any(not (0x20 <= ord(c) <= 0x7e) for c in entry):
+        return "holds a character that is not printable ASCII"
+    if any('A' <= c <= 'Z' for c in entry):
+        return "holds an uppercase letter"
+    if entry != entry.strip(' '):
+        return "starts or ends with a space"
+    return None
+
+
+def validate_shared_infrastructure(filename: str) -> None:
+    required_top_keys = {'date', 'signature', 'shared_infrastructure_owners'}
+
+    with open(filename, 'r', encoding="utf-8") as file:
+        data = json.load(file)
+
+    if not isinstance(data, dict):
+        raise ValueError("Data is not a valid JSON object")
+
+    actual_top_keys = set(data.keys())
+    if not required_top_keys.issubset(actual_top_keys):
+        missing = required_top_keys - actual_top_keys
+        raise ValueError(f"Missing required top-level keys: {missing}")
+    if not actual_top_keys.issubset(required_top_keys):
+        extra = actual_top_keys - required_top_keys
+        raise ValueError(f"Unexpected top-level keys: {extra}")
+
+    _validate_date_string(data.get('date'), 'shared infrastructure')
+    _validate_signature_and_sidecar(filename, data, signature_required=True)
+
+    owners = data['shared_infrastructure_owners']
+    if not isinstance(owners, list):
+        raise ValueError("'shared_infrastructure_owners' must be a list")
+    if not owners:
+        raise ValueError("'shared_infrastructure_owners' is empty: clients refuse the file")
+    seen = set()
+    for i, entry in enumerate(owners):
+        where = f"shared_infrastructure_owners[{i}]"
+        problem = owner_keyword_problem(entry)
+        if problem is not None:
+            raise ValueError(f"{where} {problem}: clients refuse the file")
+        if len(entry) < SHARED_INFRASTRUCTURE_OWNER_MIN_LEN:
+            raise ValueError(
+                f"{where} ({entry!r}) is shorter than {SHARED_INFRASTRUCTURE_OWNER_MIN_LEN} "
+                "characters: it would mark almost every network as shared")
+        if entry in seen:
+            raise ValueError(f"{where} ({entry!r}) is listed twice")
+        seen.add(entry)
+
+    print("Shared infrastructure validation successful")
+
+
 # Validate blacklist against BlacklistsJSON Rust structure
 # pub struct BlacklistInfo {
 #     pub name: String,
@@ -5851,6 +5931,8 @@ if __name__ == "__main__":
                  validate_whitelist(arg)
             elif filename.startswith("blacklist"):
                  validate_blacklist(arg)
+            elif filename.startswith("shared-infrastructure"):
+                 validate_shared_infrastructure(arg)
             elif filename.startswith("lanscan-vendor-vulns"):
                  validate_vendor_vulns(arg)
             elif filename.startswith("sensitive-paths"):

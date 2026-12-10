@@ -73,6 +73,24 @@ jobs:
            exit 1
          fi
 
+     - name: Validate shared-infrastructure owners
+       id: validate_shared_infrastructure
+       run: |
+         echo "Validating shared-infrastructure owners"
+         set -o pipefail
+         if ! python3 src/publish/validate-models.py shared-infrastructure-db.json 2>&1 | tee validate_shared_infrastructure_output.txt; then
+           echo "Validation Failed!"
+           echo "error_message_shared_infrastructure<<EOF" >> $GITHUB_OUTPUT
+           head -n 10 validate_shared_infrastructure_output.txt >> $GITHUB_OUTPUT
+           echo "EOF" >> $GITHUB_OUTPUT
+           exit 1
+         fi
+
+     # The owner keyword rule clients read: each refused and each accepted
+     # form, and the command on re-signed copies of the published file.
+     - name: Test the shared-infrastructure owner validator
+       run: python3 src/publish/test_validate_shared_infrastructure.py
+
      - name: Validate blacklists
        id: validate_blacklist
        run: |
