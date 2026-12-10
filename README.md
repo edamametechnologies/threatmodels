@@ -110,8 +110,10 @@ The `whitelists-db.json` database defines allowable network connections for diff
 Currently, the database defines the following key whitelists:
 - `edamame`: Base list for core application connections (backend APIs, analytics, IP services).
 - `builder`: Extends `edamame` for development environments (package repositories, cloud services, CDNs).
-- `github`: Extends `builder` for GitHub-related connections (GitHub domains, Azure IPs for Actions).
-- `github_macos`, `github_ubuntu`, `github_windows`: Extend `github` with platform-specific connections needed in CI/CD environments (e.g., Homebrew/Apple services for macOS, Ubuntu/Microsoft repositories for Linux).
+- `github`: Extends `builder` for GitHub-related connections (GitHub domains, the GitHub Actions runner service and its results storage).
+- `github_macos`, `github_ubuntu`, `github_windows`: Extend `github` with platform-specific connections needed in CI/CD environments (e.g., Homebrew/Apple services for macOS, Ubuntu/Microsoft repositories for Linux, Windows Update and certificate checks for Windows).
+
+Entries that name a network owner apply only to destinations without a name. A connection a pipeline needs that these lists do not cover goes in a custom whitelist.
 
 ### Sensitive Path Database
 
