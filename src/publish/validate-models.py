@@ -816,6 +816,7 @@ def validate_threat_model(filename: str) -> None:
 # Validate whitelist against WhitelistsJSON Rust structure
 # pub struct WhitelistEndpoint {
 #     pub domain: Option<String>,
+#     pub domains: Option<Vec<String>>,
 #     pub ip: Option<String>,
 #     pub port: Option<u16>,
 #     pub protocol: Option<String>,
@@ -842,9 +843,15 @@ def validate_whitelist(filename: str) -> None:
     allowed_info_keys = {'name', 'extends', 'endpoints'}
     required_info_keys = {'name', 'endpoints'}
     allowed_endpoint_keys = {
-        'domain', 'ip', 'port', 'protocol', 'as_number', 'as_country',
+        'domain', 'domains', 'ip', 'port', 'protocol', 'as_number', 'as_country',
         'as_owner', 'process', 'description', 'unresolved_only'
     }
+
+    def names_an_address(ip) -> bool:
+        # A network of every address (0.0.0.0/0, ::/0) names no destination.
+        if ip is None:
+            return False
+        return ipaddress.ip_network(ip, strict=False).prefixlen > 0 if '/' in ip else True
 
     with open(filename, 'r', encoding="utf-8") as file:
         data = json.load(file)
@@ -901,6 +908,14 @@ def validate_whitelist(filename: str) -> None:
             # Type checks for optional fields
             if 'domain' in endpoint and endpoint['domain'] is not None and not isinstance(endpoint['domain'], str):
                 raise ValueError(f"'domain' in {path} must be a string or null")
+            # Clients read 'domains' and ignore 'domain' when both are set.
+            if endpoint.get('domains') is not None:
+                domains = endpoint['domains']
+                if not isinstance(domains, list) or not domains \
+                        or not all(isinstance(d, str) and d.strip() for d in domains):
+                    raise ValueError(f"'domains' in {path} must be a non-empty list of names or null")
+                if endpoint.get('domain') is not None:
+                    raise ValueError(f"{path} sets both 'domain' and 'domains'")
             if 'ip' in endpoint and endpoint['ip'] is not None:
                  if not isinstance(endpoint['ip'], str):
                      raise ValueError(f"'ip' in {path} must be a string or null")
@@ -913,14 +928,19 @@ def validate_whitelist(filename: str) -> None:
                  except ValueError as ip_err:
                      raise ValueError(f"Invalid 'ip' format in {path}: {endpoint['ip']} ({ip_err})")
             if 'port' in endpoint and endpoint['port'] is not None:
-                 if not isinstance(endpoint['port'], int):
+                 if isinstance(endpoint['port'], bool) or not isinstance(endpoint['port'], int):
                      raise ValueError(f"'port' in {path} must be an integer or null")
                  if not (0 <= endpoint['port'] <= 65535):
                      raise ValueError(f"'port' in {path} must be between 0 and 65535")
             if 'protocol' in endpoint and endpoint['protocol'] is not None and not isinstance(endpoint['protocol'], str):
                 raise ValueError(f"'protocol' in {path} must be a string or null")
-            if 'as_number' in endpoint and endpoint['as_number'] is not None and not isinstance(endpoint['as_number'], int):
-                 raise ValueError(f"'as_number' in {path} must be an integer or null")
+            # JSON true and false are Python ints; clients refuse them here.
+            if 'as_number' in endpoint and endpoint['as_number'] is not None:
+                 as_number = endpoint['as_number']
+                 if isinstance(as_number, bool) or not isinstance(as_number, int):
+                     raise ValueError(f"'as_number' in {path} must be an integer or null")
+                 if not (0 <= as_number <= 4294967295):
+                     raise ValueError(f"'as_number' in {path} must be between 0 and 4294967295")
             if 'as_country' in endpoint and endpoint['as_country'] is not None and not isinstance(endpoint['as_country'], str):
                 raise ValueError(f"'as_country' in {path} must be a string or null")
             if 'as_owner' in endpoint and endpoint['as_owner'] is not None and not isinstance(endpoint['as_owner'], str):
@@ -933,12 +953,25 @@ def validate_whitelist(filename: str) -> None:
             # the copy they hold.
             if 'unresolved_only' in endpoint and endpoint['unresolved_only'] is not None and not isinstance(endpoint['unresolved_only'], bool):
                 raise ValueError(f"'unresolved_only' in {path} must be a boolean or null")
+            names_owner = any(endpoint.get(k) is not None for k in ('as_number', 'as_country', 'as_owner'))
+            names_domain = endpoint.get('domain') is not None or endpoint.get('domains') is not None
+            names_address = names_an_address(endpoint.get('ip'))
             # An entry that names a network owner and neither a name nor an
             # address applies only to destinations without a name.
-            names_owner = any(endpoint.get(k) is not None for k in ('as_number', 'as_country', 'as_owner'))
-            if names_owner and endpoint.get('domain') is None and endpoint.get('ip') is None \
+            if names_owner and not names_domain and not names_address \
                     and endpoint.get('unresolved_only') is not True:
                 raise ValueError(f"{path} names a network owner without a name or an address: it must set 'unresolved_only'")
+            # The flag restricts an entry to destinations without a name; on
+            # an entry that names one it is a contradiction.
+            if names_domain and endpoint.get('unresolved_only') is not None:
+                raise ValueError(f"{path} names a destination and sets 'unresolved_only'")
+            # An entry that names no destination (no name, address or network
+            # owner) admits every destination on its port. The one kept is
+            # NTP: UDP on port 123.
+            if not names_owner and not names_domain and not names_address:
+                protocol = endpoint.get('protocol')
+                if not (endpoint.get('port') == 123 and isinstance(protocol, str) and protocol.upper() == 'UDP'):
+                    raise ValueError(f"{path} names no destination (no domain, address or network owner): only UDP on port 123 may")
 
     print("Whitelist validation successful")
 

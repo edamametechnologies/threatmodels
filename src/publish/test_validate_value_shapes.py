@@ -9,7 +9,9 @@ validator each refused form and each accepted form, and run the real
 command on a copy of the published file with a refused shape. The last two
 classes run the same command on refused values of the WiX Burn layout keys,
 and on a copy of the agent visibility params whose transcript store asks
-the tampering check to alert before that check may.
+the tampering check to alert before that check may. The whitelist class
+runs it on copies of the named whitelists with one refused or accepted
+entry.
 
 Run: python3 src/publish/test_validate_value_shapes.py (CI: test_validate.yml).
 """
@@ -26,6 +28,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "src" / "publish" / "validate-models.py"
 PARAMS = ROOT / "cve-detection-params-db.json"
 VISIBILITY = ROOT / "agent-visibility-params-db.json"
+WHITELISTS = ROOT / "whitelists-db.json"
 
 spec = importlib.util.spec_from_file_location("validate_models", VALIDATOR)
 validate_models = importlib.util.module_from_spec(spec)
@@ -830,6 +833,80 @@ class OwnershipListEntries(unittest.TestCase):
                 result = run_validator(resigned_copy(directory, mutate))
                 self.assertNotEqual(result.returncode, 0, name)
                 self.assertIn("registrable_domain_second_level_labels", result.stdout, name)
+
+
+def resigned_whitelists_copy(directory, mutate):
+    data = json.loads(WHITELISTS.read_text())
+    mutate(data)
+    copy = dict(data)
+    copy["signature"] = ""
+    data["signature"] = hashlib.sha256(json.dumps(copy, sort_keys=True).encode()).hexdigest()
+    path = pathlib.Path(directory) / "whitelists-db.json"
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True))
+    return path
+
+
+class WhitelistEndpoints(unittest.TestCase):
+    """The named whitelists: an entry that names no destination admits every
+    destination on its port (only UDP on port 123 may); an entry that names a
+    network owner and no name or address (a network of every address is
+    none) applies only to destinations without a name; that restriction on
+    an entry that names a destination is a contradiction; an AS number is an
+    integer clients can read (JSON true is a Python int)."""
+
+    @staticmethod
+    def with_entry(entry):
+        def mutate(data):
+            builder = next(w for w in data["whitelists"] if w["name"] == "builder")
+            builder["endpoints"].append(entry)
+        return mutate
+
+    def test_the_published_file_validates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_whitelists_copy(directory, lambda data: None))
+            self.assertEqual(result.returncode, 0, result.stdout[-2000:])
+
+    def test_accepted_entries(self):
+        cases = {
+            "NTP over UDP": {"port": 123, "protocol": "udp"},
+            "an owner on every address, flagged": {"as_number": 8075, "ip": "0.0.0.0/0", "port": 443, "unresolved_only": True},
+            "an owner on one network": {"as_number": 8075, "ip": "20.0.0.0/8", "port": 443},
+            "an owner without a name, flagged": {"as_number": 8075, "port": 443, "unresolved_only": True},
+            "a list of names": {"domains": ["a.example.net", "b.example.net"], "port": 443},
+            "a name with the flag unset": {"domain": "example.net", "port": 443, "unresolved_only": None},
+        }
+        for name, entry in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_whitelists_copy(directory, self.with_entry(entry)))
+                self.assertEqual(result.returncode, 0, f"{name}: {result.stdout[-1000:]}")
+
+    def test_refused_entries_name_their_reason(self):
+        cases = {
+            "a port alone": ({"port": 443}, "names no destination"),
+            "NTP over TCP": ({"port": 123, "protocol": "TCP"}, "names no destination"),
+            "NTP on any protocol": ({"port": 123}, "names no destination"),
+            "a port and a process": ({"port": 443, "process": "curl"}, "names no destination"),
+            "every IPv4 address": ({"ip": "0.0.0.0/0", "port": 443}, "names no destination"),
+            "an owner on every IPv4 address": ({"as_number": 8075, "ip": "0.0.0.0/0", "port": 443}, "unresolved_only"),
+            "an owner on every IPv6 address": ({"as_number": 8075, "ip": "::/0", "port": 443}, "unresolved_only"),
+            "an owner without a name": ({"as_owner": "MICROSOFT-CORP-MSN-AS-BLOCK", "port": 443}, "unresolved_only"),
+            "a name with the flag": ({"domain": "example.net", "port": 443, "unresolved_only": True}, "unresolved_only"),
+            "a name with the flag false": ({"domain": "example.net", "port": 443, "unresolved_only": False}, "unresolved_only"),
+            "names with the flag": ({"domains": ["a.example.net"], "port": 443, "unresolved_only": True}, "unresolved_only"),
+            "an AS number that is true": ({"as_number": True, "port": 443, "unresolved_only": True}, "as_number"),
+            "an AS number that is a string": ({"as_number": "8075", "port": 443, "unresolved_only": True}, "as_number"),
+            "an AS number beyond 32 bits": ({"as_number": 4294967296, "port": 443, "unresolved_only": True}, "as_number"),
+            "a port that is true": ({"domain": "example.net", "port": True}, "'port'"),
+            "a name and names": ({"domain": "example.net", "domains": ["a.example.net"], "port": 443}, "'domain' and 'domains'"),
+            "an empty list of names": ({"domains": [], "port": 443}, "'domains'"),
+            "a list of names with an empty one": ({"domains": ["a.example.net", " "], "port": 443}, "'domains'"),
+        }
+        for name, (entry, reason) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_whitelists_copy(directory, self.with_entry(entry)))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
