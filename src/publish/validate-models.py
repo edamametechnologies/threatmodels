@@ -981,15 +981,18 @@ def generic_owner_keyword_problem(entry):
     """Why `entry`, a keyword the clients read, is too generic to publish, or None.
 
     The keyword's words are its runs of lowercase letters and digits. It is
-    refused when it has none, or when each of them is a generic word
-    (GENERIC_OWNER_WORDS) or shorter than SHARED_INFRASTRUCTURE_OWNER_MIN_LEN:
-    such a keyword names no owner and would match networks of every kind."""
+    refused when it has none, or when each of them is shorter than
+    SHARED_INFRASTRUCTURE_OWNER_MIN_LEN or part of a generic word
+    (GENERIC_OWNER_WORDS): the clients match the keyword anywhere in the owner
+    name, so "ice" matches every owner that says "services" and "work" every
+    one that says "network". Such a keyword names no owner and would match
+    networks of every kind."""
     words = re.findall(r"[a-z0-9]+", entry)
     if not words:
         return "holds no letter or digit"
     distinctive = [w for w in words
-                   if w not in GENERIC_OWNER_WORDS
-                   and len(w) >= SHARED_INFRASTRUCTURE_OWNER_MIN_LEN]
+                   if len(w) >= SHARED_INFRASTRUCTURE_OWNER_MIN_LEN
+                   and not any(w in g for g in GENERIC_OWNER_WORDS)]
     if not distinctive:
         return "is generic (a legal form, a domain suffix or a common word, which most owner names contain)"
     return None

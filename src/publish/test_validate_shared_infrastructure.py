@@ -79,6 +79,13 @@ GENERIC = [
     ("co ltd", "generic"),              # generic and short words only
     ("s.a.", "generic"),                # short words only
     ("x_y_z", "generic"),
+    ("ice", "generic"),                 # part of a generic word ("services")
+    ("tel", "generic"),                 # part of "telecom"
+    ("inter", "generic"),               # part of "international", "internet"
+    ("work", "generic"),                # part of "network"
+    ("roup", "generic"),                # part of "group"
+    ("sys", "generic"),                 # part of "system"
+    ("comm co", "generic"),             # part of "communication", and short
     ("---", "no letter or digit"),      # no word at all
     ("&.&", "no letter or digit"),
 ]
@@ -86,7 +93,8 @@ GENERIC = [
 # A distinctive word makes a keyword, generic words beside it included; a
 # generic word inside a longer word is not a generic word.
 NOT_GENERIC = ["google llc", "amazon-02", "ovh sas", "akamai international",
-               "netflix", "comcast", "cdn"]
+               "netflix", "comcast", "cdn", "hetzner", "leaseweb",
+               "digitalocean", "linode", "vultr"]
 
 
 class GenericKeywordRule(unittest.TestCase):
