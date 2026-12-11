@@ -835,7 +835,10 @@ class OwnershipListEntries(unittest.TestCase):
                 self.assertIn("registrable_domain_second_level_labels", result.stdout, name)
 
 
-def resigned_whitelists_copy(directory, mutate):
+def resigned_whitelists_copy(directory, mutate, with_params=True):
+    """A re-signed copy of the whitelists, with the published
+    cve-detection params beside it (the validator reads the shared hosting
+    suffixes there)."""
     data = json.loads(WHITELISTS.read_text())
     mutate(data)
     copy = dict(data)
@@ -843,22 +846,28 @@ def resigned_whitelists_copy(directory, mutate):
     data["signature"] = hashlib.sha256(json.dumps(copy, sort_keys=True).encode()).hexdigest()
     path = pathlib.Path(directory) / "whitelists-db.json"
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True))
+    if with_params:
+        (pathlib.Path(directory) / PARAMS.name).write_text(PARAMS.read_text())
     return path
 
 
 class WhitelistEndpoints(unittest.TestCase):
     """The named whitelists: an entry that names no destination admits every
     destination on its port (only UDP on port 123 may); an entry that names a
-    network owner and no name or address (a network of every address is
-    none) applies only to destinations without a name; that restriction on
-    an entry that names a destination is a contradiction; an AS number is an
-    integer clients can read (JSON true is a Python int)."""
+    network owner and no name or address applies only to destinations without
+    a name; that restriction on an entry that names a destination is a
+    contradiction; an AS number is an integer clients can read (JSON true is
+    a Python int, AS 0 is reserved). Nothing opens a list to every owner: no
+    pattern that matches every name, no wildcard over a single label or over
+    a published shared hosting suffix (builder's AWS wildcard is the one
+    known wide entry), no network wider than an IPv4 /8 or an IPv6 /16, no
+    entry keyed on a country alone."""
 
     @staticmethod
-    def with_entry(entry):
+    def with_entry(entry, list_name="builder"):
         def mutate(data):
-            builder = next(w for w in data["whitelists"] if w["name"] == "builder")
-            builder["endpoints"].append(entry)
+            target = next(w for w in data["whitelists"] if w["name"] == list_name)
+            target["endpoints"].append(entry)
         return mutate
 
     def test_the_published_file_validates(self):
@@ -869,16 +878,46 @@ class WhitelistEndpoints(unittest.TestCase):
     def test_accepted_entries(self):
         cases = {
             "NTP over UDP": {"port": 123, "protocol": "udp"},
-            "an owner on every address, flagged": {"as_number": 8075, "ip": "0.0.0.0/0", "port": 443, "unresolved_only": True},
             "an owner on one network": {"as_number": 8075, "ip": "20.0.0.0/8", "port": 443},
             "an owner without a name, flagged": {"as_number": 8075, "port": 443, "unresolved_only": True},
+            "an owner with its country": {"as_number": 8075, "as_country": "US", "port": 443, "unresolved_only": True},
+            "an address in a country": {"ip": "20.0.0.0/8", "as_country": "US", "port": 443},
             "a list of names": {"domains": ["a.example.net", "b.example.net"], "port": 443},
             "a name with the flag unset": {"domain": "example.net", "port": 443, "unresolved_only": None},
+            "an IPv4 /8": {"ip": "10.0.0.0/8", "port": 443},
+            "an IPv6 /16": {"ip": "2001::/16", "port": 443},
+            "a wildcard over a two-label domain": {"domain": "*.example.com", "port": 443},
+            "a wildcard over a service's own name under a shared suffix": {"domain": "*.service.blob.core.windows.net", "port": 443},
+            "a partial-label wildcard under a shared suffix": {"domain": "umsa*.blob.core.windows.net", "port": 443},
+            "a partial-label wildcard in a list": {"domains": ["a.example.net", "node-*.example.net"], "port": 443},
         }
         for name, entry in cases.items():
             with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
                 result = run_validator(resigned_whitelists_copy(directory, self.with_entry(entry)))
                 self.assertEqual(result.returncode, 0, f"{name}: {result.stdout[-1000:]}")
+
+    def test_builder_keeps_its_aws_wildcard_and_no_other_list_may(self):
+        entry = {"domain": "*.amazonaws.com", "port": 443}
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_whitelists_copy(directory, self.with_entry(entry, "builder")))
+            self.assertEqual(result.returncode, 0, result.stdout[-1000:])
+        for list_name in ("edamame", "github", "github_ubuntu"):
+            with self.subTest(list=list_name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_whitelists_copy(directory, self.with_entry(entry, list_name)))
+                self.assertNotEqual(result.returncode, 0, list_name)
+                self.assertIn("shared hosting suffix 'amazonaws.com'", result.stdout, list_name)
+        # Another pattern over the same suffix is not the known wide entry.
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_whitelists_copy(
+                directory, self.with_entry({"domain": "*.*.amazonaws.com", "port": 443}, "builder")))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("shared hosting suffix 'amazonaws.com'", result.stdout)
+
+    def test_the_whitelists_need_the_published_suffixes_beside_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_whitelists_copy(directory, lambda data: None, with_params=False))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("shared_hosting_public_suffixes", result.stdout)
 
     def test_refused_entries_name_their_reason(self):
         cases = {
@@ -886,9 +925,26 @@ class WhitelistEndpoints(unittest.TestCase):
             "NTP over TCP": ({"port": 123, "protocol": "TCP"}, "names no destination"),
             "NTP on any protocol": ({"port": 123}, "names no destination"),
             "a port and a process": ({"port": 443, "process": "curl"}, "names no destination"),
-            "every IPv4 address": ({"ip": "0.0.0.0/0", "port": 443}, "names no destination"),
-            "an owner on every IPv4 address": ({"as_number": 8075, "ip": "0.0.0.0/0", "port": 443}, "unresolved_only"),
-            "an owner on every IPv6 address": ({"as_number": 8075, "ip": "::/0", "port": 443}, "unresolved_only"),
+            "every IPv4 address": ({"ip": "0.0.0.0/0", "port": 443}, "shorter than /8"),
+            "half of the IPv4 addresses": ({"ip": "0.0.0.0/1", "port": 443}, "shorter than /8"),
+            "an IPv4 /7": ({"ip": "20.0.0.0/7", "port": 443}, "shorter than /8"),
+            "an IPv6 /15": ({"ip": "2000::/15", "port": 443}, "shorter than /16"),
+            "an owner on every IPv4 address": ({"as_number": 8075, "ip": "0.0.0.0/0", "port": 443}, "shorter than /8"),
+            "an owner on every IPv4 address, flagged": ({"as_number": 8075, "ip": "0.0.0.0/0", "port": 443, "unresolved_only": True}, "shorter than /8"),
+            "an owner on every IPv6 address": ({"as_number": 8075, "ip": "::/0", "port": 443}, "shorter than /16"),
+            "a country alone": ({"as_country": "US", "port": 443, "unresolved_only": True}, "'as_country'"),
+            "AS number 0": ({"as_number": 0, "port": 443, "unresolved_only": True}, "as_number"),
+            "every name": ({"domain": "*", "port": 443}, "matches every name"),
+            "every name in a list": ({"domains": ["a.example.net", "*"], "port": 443}, "matches every name"),
+            "stars and dots": ({"domain": "*.*", "port": 443}, "matches every name"),
+            "a dot and a star": ({"domain": ".*", "port": 443}, "matches every name"),
+            "a wildcard over a top-level domain": ({"domain": "*.com", "port": 443}, "single label"),
+            "two wildcard labels over a top-level domain": ({"domain": "*.*.com", "port": 443}, "single label"),
+            "a wildcard over a shared hosting suffix": ({"domain": "*.blob.core.windows.net", "port": 443}, "shared hosting suffix 'blob.core.windows.net'"),
+            "a wildcard over a shared hosting suffix, in capitals": ({"domain": "*.CloudFront.NET", "port": 443}, "shared hosting suffix 'cloudfront.net'"),
+            "a wildcard over a shared hosting suffix, in a list": ({"domains": ["a.example.net", "*.github.io"], "port": 443}, "shared hosting suffix 'github.io'"),
+            "a name under every top-level domain": ({"domain": "example.*", "port": 443}, "every top-level domain"),
+            "a wildcard inside the first label": ({"domain": "*example.com", "port": 443}, "inside its first label"),
             "an owner without a name": ({"as_owner": "MICROSOFT-CORP-MSN-AS-BLOCK", "port": 443}, "unresolved_only"),
             "a name with the flag": ({"domain": "example.net", "port": 443, "unresolved_only": True}, "unresolved_only"),
             "a name with the flag false": ({"domain": "example.net", "port": 443, "unresolved_only": False}, "unresolved_only"),

@@ -847,14 +847,43 @@ def validate_whitelist(filename: str) -> None:
         'as_owner', 'process', 'description', 'unresolved_only'
     }
 
-    def names_an_address(ip) -> bool:
-        # A network of every address (0.0.0.0/0, ::/0) names no destination.
-        if ip is None:
-            return False
-        return ipaddress.ip_network(ip, strict=False).prefixlen > 0 if '/' in ip else True
+    # Known wide entries kept for now, by list and pattern. Nothing else may
+    # be added here: builder's AWS wildcard covers every AWS customer's
+    # host names and is kept until it is narrowed.
+    known_wide_wildcards = {('builder', '*.amazonaws.com')}
+
+    def domain_pattern_problem(pattern: str, list_name: str, shared_suffixes: set):
+        """Why a domain pattern would admit names of every owner, or None.
+        Clients compare ASCII-lowercased names."""
+        p = pattern.strip().lower()
+        if set(p) <= {'*', '.'}:
+            return "matches every name"
+        if p.endswith('.*'):
+            return "ends in a wildcard label: it matches the name under every top-level domain"
+        if p.startswith('*') and not p.startswith('*.'):
+            return "starts with a wildcard inside its first label: it matches names of other domains that end the same way"
+        rest = p
+        while rest.startswith('*.'):
+            rest = rest[2:]
+        if rest != p and '*' not in rest:
+            if '.' not in rest:
+                return "is a wildcard over a single label"
+            if rest in shared_suffixes and (list_name, p) not in known_wide_wildcards:
+                return f"is a wildcard over the shared hosting suffix '{rest}'"
+        return None
 
     with open(filename, 'r', encoding="utf-8") as file:
         data = json.load(file)
+
+    # The shared hosting suffixes are the published ones
+    # (cve-detection-params-db.json, `shared_hosting_public_suffixes`): a
+    # whole-label wildcard over one of them admits every customer's names.
+    cve_params = _sibling_cve_detection_params(filename)
+    if cve_params is None or not isinstance(cve_params.get('shared_hosting_public_suffixes'), list):
+        raise ValueError(
+            "whitelists-db.json is validated with cve-detection-params-db.json beside it: "
+            "the shared hosting suffixes (shared_hosting_public_suffixes) are read from it")
+    shared_suffixes = {s.lower() for s in cve_params['shared_hosting_public_suffixes'] if isinstance(s, str)}
 
     if not isinstance(data, dict):
         raise ValueError("Data is not a valid JSON object")
@@ -916,6 +945,11 @@ def validate_whitelist(filename: str) -> None:
                     raise ValueError(f"'domains' in {path} must be a non-empty list of names or null")
                 if endpoint.get('domain') is not None:
                     raise ValueError(f"{path} sets both 'domain' and 'domains'")
+            for pattern in ([endpoint['domain']] if isinstance(endpoint.get('domain'), str) else []) \
+                    + (endpoint.get('domains') or []):
+                problem = domain_pattern_problem(pattern, whitelist_name, shared_suffixes)
+                if problem:
+                    raise ValueError(f"{path}: domain pattern '{pattern}' {problem}")
             if 'ip' in endpoint and endpoint['ip'] is not None:
                  if not isinstance(endpoint['ip'], str):
                      raise ValueError(f"'ip' in {path} must be a string or null")
@@ -927,6 +961,12 @@ def validate_whitelist(filename: str) -> None:
                          ipaddress.ip_address(endpoint['ip'])
                  except ValueError as ip_err:
                      raise ValueError(f"Invalid 'ip' format in {path}: {endpoint['ip']} ({ip_err})")
+                 # A network wider than an IPv4 /8 or an IPv6 /16 spans
+                 # unrelated owners.
+                 network = ipaddress.ip_network(endpoint['ip'], strict=False)
+                 shortest = 8 if network.version == 4 else 16
+                 if network.prefixlen < shortest:
+                     raise ValueError(f"'ip' in {path} is a prefix shorter than /{shortest}: {endpoint['ip']}")
             if 'port' in endpoint and endpoint['port'] is not None:
                  if isinstance(endpoint['port'], bool) or not isinstance(endpoint['port'], int):
                      raise ValueError(f"'port' in {path} must be an integer or null")
@@ -939,8 +979,9 @@ def validate_whitelist(filename: str) -> None:
                  as_number = endpoint['as_number']
                  if isinstance(as_number, bool) or not isinstance(as_number, int):
                      raise ValueError(f"'as_number' in {path} must be an integer or null")
-                 if not (0 <= as_number <= 4294967295):
-                     raise ValueError(f"'as_number' in {path} must be between 0 and 4294967295")
+                 # AS 0 is reserved (RFC 7607): no network is announced by it.
+                 if not (1 <= as_number <= 4294967295):
+                     raise ValueError(f"'as_number' in {path} must be between 1 and 4294967295")
             if 'as_country' in endpoint and endpoint['as_country'] is not None and not isinstance(endpoint['as_country'], str):
                 raise ValueError(f"'as_country' in {path} must be a string or null")
             if 'as_owner' in endpoint and endpoint['as_owner'] is not None and not isinstance(endpoint['as_owner'], str):
@@ -955,7 +996,13 @@ def validate_whitelist(filename: str) -> None:
                 raise ValueError(f"'unresolved_only' in {path} must be a boolean or null")
             names_owner = any(endpoint.get(k) is not None for k in ('as_number', 'as_country', 'as_owner'))
             names_domain = endpoint.get('domain') is not None or endpoint.get('domains') is not None
-            names_address = names_an_address(endpoint.get('ip'))
+            # Networks wider than /8 (IPv4) or /16 (IPv6) are refused above.
+            names_address = endpoint.get('ip') is not None
+            # A country is not an owner: an entry keyed on the country alone
+            # admits every network registered there.
+            if names_owner and not names_domain and not names_address \
+                    and endpoint.get('as_number') is None and endpoint.get('as_owner') is None:
+                raise ValueError(f"{path} names a country ('as_country') and no network owner: name an 'as_number' or 'as_owner'")
             # An entry that names a network owner and neither a name nor an
             # address applies only to destinations without a name.
             if names_owner and not names_domain and not names_address \

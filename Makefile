@@ -11,7 +11,7 @@ manifests:
 	python3 src/publish/sign-manifest.py build --scope data
 
 validate:
-	python3 src/publish/validate-models.py threatmodel-*.json sensitive-paths-db.json cve-detection-params-db.json agent-visibility-params-db.json shared-infrastructure-db.json
+	python3 src/publish/validate-models.py threatmodel-*.json sensitive-paths-db.json cve-detection-params-db.json agent-visibility-params-db.json shared-infrastructure-db.json whitelists-db.json
 
 vulns:
 	python3 src/cve/build-port-vulns-db.py
