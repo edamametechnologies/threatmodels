@@ -1,7 +1,7 @@
 .PHONY: tests
 
 update:
-	python3 src/publish/update-models.py threatmodel-macOS.json threatmodel-Windows.json threatmodel-Linux.json threatmodel-iOS.json threatmodel-Android.json sensitive-paths-db.json cve-detection-params-db.json agent-visibility-params-db.json
+	python3 src/publish/update-models.py threatmodel-macOS.json threatmodel-Windows.json threatmodel-Linux.json threatmodel-iOS.json threatmodel-Android.json sensitive-paths-db.json cve-detection-params-db.json agent-visibility-params-db.json whitelists-db.json
 	python3 src/publish/generate-consent.py
 
 # Rebuild the signed manifests after `make update` (signing is separate:
