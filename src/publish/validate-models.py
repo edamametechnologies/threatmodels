@@ -932,6 +932,138 @@ def validate_whitelist(filename: str) -> None:
     print("Whitelist validation successful")
 
 
+# Validate the shared-infrastructure owners against SharedInfrastructureJSON
+# (flodbadd whitelists.rs):
+# pub struct SharedInfrastructureJSON {
+#     pub date: String,
+#     pub signature: String,
+#     pub shared_infrastructure_owners: Vec<String>,
+# }
+# The list is a guard: an address entry of a whitelist never covers a named
+# destination whose AS owner contains one of its keywords, and the learner
+# never learns such an address. Clients refuse the whole file when the list is
+# empty or one entry is not a keyword they read (`owner_keyword_problem`), and
+# keep the list they hold. This check is stricter than the clients on three
+# mistakes that are still readable: a keyword shorter than
+# SHARED_INFRASTRUCTURE_OWNER_MIN_LEN, a generic keyword
+# (`generic_owner_keyword_problem`), both of which would mark networks of
+# every kind as shared, and a duplicate.
+SHARED_INFRASTRUCTURE_OWNER_MIN_LEN = 3
+
+# Words found in the AS owner names of networks of every kind, which say
+# nothing of whether a network's addresses are shared: legal forms, domain
+# suffixes, and words for a company or a network operator in general. A
+# keyword made only of such words (or of words shorter than
+# SHARED_INFRASTRUCTURE_OWNER_MIN_LEN) is refused: the clients match a keyword
+# anywhere in the owner name, so "llc" or "net" would mark most networks as
+# shared. Words that name a kind of shared service, such as "cdn", are not
+# here.
+GENERIC_OWNER_WORDS = frozenset({
+    # Legal forms
+    "ab", "ag", "aps", "as", "asa", "bhd", "bv", "co", "corp", "corporation",
+    "cv", "doo", "eirl", "ev", "gmbh", "inc", "incorporated", "jsc", "kft",
+    "kg", "kk", "limited", "llc", "llp", "lp", "ltd", "ltda", "mbh", "nv",
+    "ooo", "oy", "oyj", "pjsc", "plc", "pte", "pty", "pvt", "sa", "sab",
+    "sarl", "sas", "sdn", "spa", "sl", "sp", "sro", "srl", "zrt",
+    # Domain suffixes
+    "biz", "com", "info", "net", "org",
+    # Words for a company or a network operator in general
+    "and", "broadband", "communication", "communications", "company",
+    "enterprise", "enterprises", "global", "group", "holding", "holdings",
+    "international", "internet", "isp", "network", "networks", "of",
+    "service", "services", "solution", "solutions", "system", "systems",
+    "tech", "technologies", "technology", "telecom", "telecommunication",
+    "telecommunications", "the",
+})
+
+
+def generic_owner_keyword_problem(entry):
+    """Why `entry`, a keyword the clients read, is too generic to publish, or None.
+
+    The keyword's words are its runs of lowercase letters and digits. It is
+    refused when it has none, or when each of them is shorter than
+    SHARED_INFRASTRUCTURE_OWNER_MIN_LEN or part of a generic word
+    (GENERIC_OWNER_WORDS): the clients match the keyword anywhere in the owner
+    name, so "ice" matches every owner that says "services" and "work" every
+    one that says "network". Such a keyword names no owner and would match
+    networks of every kind."""
+    words = re.findall(r"[a-z0-9]+", entry)
+    if not words:
+        return "holds no letter or digit"
+    distinctive = [w for w in words
+                   if len(w) >= SHARED_INFRASTRUCTURE_OWNER_MIN_LEN
+                   and not any(w in g for g in GENERIC_OWNER_WORDS)]
+    if not distinctive:
+        return "is generic (a legal form, a domain suffix or a common word, which most owner names contain)"
+    return None
+
+
+def owner_keyword_problem(entry):
+    """Why a client would not read `entry` as an owner keyword, or None.
+
+    The client rule (flodbadd `is_owner_keyword`): a non-empty string of
+    printable ASCII characters, none of them an uppercase letter, with no
+    space at either end. The matcher lowercases the AS owner and looks for
+    the keyword in it, so an uppercase or padded keyword would never match."""
+    if not isinstance(entry, str):
+        return "is not a string"
+    if entry == "":
+        return "is empty"
+    if any(not (0x20 <= ord(c) <= 0x7e) for c in entry):
+        return "holds a character that is not printable ASCII"
+    if any('A' <= c <= 'Z' for c in entry):
+        return "holds an uppercase letter"
+    if entry != entry.strip(' '):
+        return "starts or ends with a space"
+    return None
+
+
+def validate_shared_infrastructure(filename: str) -> None:
+    required_top_keys = {'date', 'signature', 'shared_infrastructure_owners'}
+
+    with open(filename, 'r', encoding="utf-8") as file:
+        data = json.load(file)
+
+    if not isinstance(data, dict):
+        raise ValueError("Data is not a valid JSON object")
+
+    actual_top_keys = set(data.keys())
+    if not required_top_keys.issubset(actual_top_keys):
+        missing = required_top_keys - actual_top_keys
+        raise ValueError(f"Missing required top-level keys: {missing}")
+    if not actual_top_keys.issubset(required_top_keys):
+        extra = actual_top_keys - required_top_keys
+        raise ValueError(f"Unexpected top-level keys: {extra}")
+
+    _validate_date_string(data.get('date'), 'shared infrastructure')
+    _validate_signature_and_sidecar(filename, data, signature_required=True)
+
+    owners = data['shared_infrastructure_owners']
+    if not isinstance(owners, list):
+        raise ValueError("'shared_infrastructure_owners' must be a list")
+    if not owners:
+        raise ValueError("'shared_infrastructure_owners' is empty: clients refuse the file")
+    seen = set()
+    for i, entry in enumerate(owners):
+        where = f"shared_infrastructure_owners[{i}]"
+        problem = owner_keyword_problem(entry)
+        if problem is not None:
+            raise ValueError(f"{where} {problem}: clients refuse the file")
+        if len(entry) < SHARED_INFRASTRUCTURE_OWNER_MIN_LEN:
+            raise ValueError(
+                f"{where} ({entry!r}) is shorter than {SHARED_INFRASTRUCTURE_OWNER_MIN_LEN} "
+                "characters: it would mark almost every network as shared")
+        generic = generic_owner_keyword_problem(entry)
+        if generic is not None:
+            raise ValueError(
+                f"{where} ({entry!r}) {generic}: it would mark networks of every kind as shared")
+        if entry in seen:
+            raise ValueError(f"{where} ({entry!r}) is listed twice")
+        seen.add(entry)
+
+    print("Shared infrastructure validation successful")
+
+
 # Validate blacklist against BlacklistsJSON Rust structure
 # pub struct BlacklistInfo {
 #     pub name: String,
@@ -5851,6 +5983,8 @@ if __name__ == "__main__":
                  validate_whitelist(arg)
             elif filename.startswith("blacklist"):
                  validate_blacklist(arg)
+            elif filename.startswith("shared-infrastructure"):
+                 validate_shared_infrastructure(arg)
             elif filename.startswith("lanscan-vendor-vulns"):
                  validate_vendor_vulns(arg)
             elif filename.startswith("sensitive-paths"):
