@@ -943,11 +943,56 @@ def validate_whitelist(filename: str) -> None:
 # destination whose AS owner contains one of its keywords, and the learner
 # never learns such an address. Clients refuse the whole file when the list is
 # empty or one entry is not a keyword they read (`owner_keyword_problem`), and
-# keep the list they hold. This check is stricter than the clients on two
+# keep the list they hold. This check is stricter than the clients on three
 # mistakes that are still readable: a keyword shorter than
-# SHARED_INFRASTRUCTURE_OWNER_MIN_LEN (it would mark almost every network as
-# shared) and a duplicate.
+# SHARED_INFRASTRUCTURE_OWNER_MIN_LEN, a generic keyword
+# (`generic_owner_keyword_problem`), both of which would mark networks of
+# every kind as shared, and a duplicate.
 SHARED_INFRASTRUCTURE_OWNER_MIN_LEN = 3
+
+# Words found in the AS owner names of networks of every kind, which say
+# nothing of whether a network's addresses are shared: legal forms, domain
+# suffixes, and words for a company or a network operator in general. A
+# keyword made only of such words (or of words shorter than
+# SHARED_INFRASTRUCTURE_OWNER_MIN_LEN) is refused: the clients match a keyword
+# anywhere in the owner name, so "llc" or "net" would mark most networks as
+# shared. Words that name a kind of shared service, such as "cdn", are not
+# here.
+GENERIC_OWNER_WORDS = frozenset({
+    # Legal forms
+    "ab", "ag", "aps", "as", "asa", "bhd", "bv", "co", "corp", "corporation",
+    "cv", "doo", "eirl", "ev", "gmbh", "inc", "incorporated", "jsc", "kft",
+    "kg", "kk", "limited", "llc", "llp", "lp", "ltd", "ltda", "mbh", "nv",
+    "ooo", "oy", "oyj", "pjsc", "plc", "pte", "pty", "pvt", "sa", "sab",
+    "sarl", "sas", "sdn", "spa", "sl", "sp", "sro", "srl", "zrt",
+    # Domain suffixes
+    "biz", "com", "info", "net", "org",
+    # Words for a company or a network operator in general
+    "and", "broadband", "communication", "communications", "company",
+    "enterprise", "enterprises", "global", "group", "holding", "holdings",
+    "international", "internet", "isp", "network", "networks", "of",
+    "service", "services", "solution", "solutions", "system", "systems",
+    "tech", "technologies", "technology", "telecom", "telecommunication",
+    "telecommunications", "the",
+})
+
+
+def generic_owner_keyword_problem(entry):
+    """Why `entry`, a keyword the clients read, is too generic to publish, or None.
+
+    The keyword's words are its runs of lowercase letters and digits. It is
+    refused when it has none, or when each of them is a generic word
+    (GENERIC_OWNER_WORDS) or shorter than SHARED_INFRASTRUCTURE_OWNER_MIN_LEN:
+    such a keyword names no owner and would match networks of every kind."""
+    words = re.findall(r"[a-z0-9]+", entry)
+    if not words:
+        return "holds no letter or digit"
+    distinctive = [w for w in words
+                   if w not in GENERIC_OWNER_WORDS
+                   and len(w) >= SHARED_INFRASTRUCTURE_OWNER_MIN_LEN]
+    if not distinctive:
+        return "is generic (a legal form, a domain suffix or a common word, which most owner names contain)"
+    return None
 
 
 def owner_keyword_problem(entry):
@@ -1005,6 +1050,10 @@ def validate_shared_infrastructure(filename: str) -> None:
             raise ValueError(
                 f"{where} ({entry!r}) is shorter than {SHARED_INFRASTRUCTURE_OWNER_MIN_LEN} "
                 "characters: it would mark almost every network as shared")
+        generic = generic_owner_keyword_problem(entry)
+        if generic is not None:
+            raise ValueError(
+                f"{where} ({entry!r}) {generic}: it would mark networks of every kind as shared")
         if entry in seen:
             raise ValueError(f"{where} ({entry!r}) is listed twice")
         seen.add(entry)

@@ -27,6 +27,7 @@ spec = importlib.util.spec_from_file_location("validate_models", VALIDATOR)
 validate_models = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validate_models)
 problem = validate_models.owner_keyword_problem
+generic = validate_models.generic_owner_keyword_problem
 
 ACCEPTED = ["cdn", "fastly", "amazon-02", "google llc", "ovh sas", "a.b_c&d"]
 
@@ -61,6 +62,64 @@ class KeywordRule(unittest.TestCase):
         for entry in data["shared_infrastructure_owners"]:
             with self.subTest(entry=entry):
                 self.assertIsNone(problem(entry))
+
+
+# Generic words a keyword must not be made of (the review's list).
+REQUIRED_GENERIC = ["inc", "llc", "ltd", "net", "com", "org", "corp", "co",
+                    "gmbh", "sa", "ag", "bv", "limited", "company", "group",
+                    "the"]
+
+# (keyword, a word the refusal must name), one per rule.
+GENERIC = [
+    ("llc", "generic"),                 # a generic word alone
+    ("inc.", "generic"),                # a generic word with punctuation
+    ("-net", "generic"),
+    ("the group", "generic"),           # generic words only
+    ("telecom-services", "generic"),
+    ("co ltd", "generic"),              # generic and short words only
+    ("s.a.", "generic"),                # short words only
+    ("x_y_z", "generic"),
+    ("---", "no letter or digit"),      # no word at all
+    ("&.&", "no letter or digit"),
+]
+
+# A distinctive word makes a keyword, generic words beside it included; a
+# generic word inside a longer word is not a generic word.
+NOT_GENERIC = ["google llc", "amazon-02", "ovh sas", "akamai international",
+               "netflix", "comcast", "cdn"]
+
+
+class GenericKeywordRule(unittest.TestCase):
+    def test_the_reviews_words_are_generic(self):
+        for word in REQUIRED_GENERIC:
+            with self.subTest(word=word):
+                self.assertIn(word, validate_models.GENERIC_OWNER_WORDS)
+
+    def test_every_generic_word_is_refused(self):
+        for word in sorted(validate_models.GENERIC_OWNER_WORDS):
+            with self.subTest(word=word):
+                self.assertIsNotNone(generic(word))
+                self.assertIsNotNone(generic(word + "."))
+
+    def test_each_rule_refuses_and_names_its_reason(self):
+        for entry, word in GENERIC:
+            with self.subTest(entry=entry):
+                self.assertIsNone(problem(entry), "clients read it")
+                reason = generic(entry)
+                self.assertIsNotNone(reason)
+                self.assertIn(word, reason)
+
+    def test_distinctive_keywords_are_accepted(self):
+        for entry in NOT_GENERIC:
+            with self.subTest(entry=entry):
+                self.assertIsNone(generic(entry))
+
+    def test_published_entries_are_not_generic(self):
+        data = json.loads(PUBLISHED.read_text(encoding="utf-8"))
+        self.assertEqual(len(data["shared_infrastructure_owners"]), 16)
+        for entry in data["shared_infrastructure_owners"]:
+            with self.subTest(entry=entry):
+                self.assertIsNone(generic(entry))
 
 
 def resigned_copy(directory, mutate):
@@ -117,6 +176,10 @@ class ValidatorCommand(unittest.TestCase):
             "a padded entry": (entry("cdn "), "space"),
             "a number": (entry(7), "string"),
             "a short entry": (entry("ab"), "shorter"),
+            "a generic entry": (entry("llc"), "generic"),
+            "an entry of generic words": (entry("the group"), "generic"),
+            "an entry of short words": (entry("s.a."), "generic"),
+            "an entry without a word": (entry("---"), "no letter or digit"),
             "a duplicate": (entry("fastly"), "twice"),
             "no list": (drop("shared_infrastructure_owners"), "shared_infrastructure_owners"),
             "no date": (drop("date"), "date"),
