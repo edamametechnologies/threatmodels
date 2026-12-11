@@ -1,6 +1,6 @@
 {
   "date": "December 11th 2026",
-  "signature": "b378fff75a842e74d39ce67cdaa9168b12166a0717781a3e97205414cbe7701b",
+  "signature": "b26630c710b44d8e809040261a0da24b41b813b02be6234d4a841dc24cf723bb",
   "whitelists": [
     {
       "endpoints": [
@@ -929,7 +929,7 @@
           "port": 443
         },
         {
-          "description": "Connection to Azure VM agent storage",
+          "description": "Connection to Azure storage accounts whose names start with umsa (seen on the hosted Ubuntu runners)",
           "domain": "umsa*.blob.core.windows.net",
           "port": 443
         }
