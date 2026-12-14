@@ -1,0 +1,22 @@
+{
+  "date": "December 10th 2026",
+  "shared_infrastructure_owners": [
+    "akamai",
+    "amazon",
+    "aws",
+    "azure",
+    "cdn",
+    "cloudflare",
+    "cloudfront",
+    "edgecast",
+    "fastly",
+    "google",
+    "highwinds",
+    "imperva",
+    "incapsula",
+    "limelight",
+    "microsoft",
+    "stackpath"
+  ],
+  "signature": "c262ec7c527bf188064680bbe715a39687aff11acd6290f2e9e181780aea7cc9"
+}
