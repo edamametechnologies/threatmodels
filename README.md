@@ -132,7 +132,7 @@ The suffixes are still not complete. The Public Suffix List does not name every 
 
 The IPv4-carrying ranges are not complete either. Prefixes that each network's operator chooses cannot be listed: a NAT64 network-specific prefix (RFC 6052), including a 464XLAT translator's, 6rd (RFC 5969), and MAP-E and MAP-T (RFC 7597, RFC 7599). A network written over one of them is held to the IPv6 /16 floor only.
 
-Two known wide entries are accepted, each in its own list only: `builder`'s `*.amazonaws.com` and `github_ubuntu`'s `umsa*.blob.core.windows.net`, which admits every Azure storage account whose name starts with `umsa`. A list that extends one of these lists, directly or through another, admits what the entry admits: `github` extends `builder`, and `github_macos`, `github_ubuntu` and `github_windows` extend `github`, so all four admit `*.amazonaws.com` too.
+Two known wide entries are accepted, each in its own list only: `builder`'s `*.amazonaws.com` and `github_ubuntu`'s `umsa*.blob.core.windows.net`. A list that extends one of these lists, directly or through another, inherits the entry: `github` extends `builder`, and `github_macos`, `github_ubuntu` and `github_windows` extend `github`.
 
 ### Shared Infrastructure Owners
 

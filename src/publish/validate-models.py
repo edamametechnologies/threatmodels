@@ -885,11 +885,9 @@ WHITELIST_DEEP_SHARED_SUFFIXES = frozenset({
 # Known wide entries, by list and pattern (compared in lower case). Nothing
 # else may be added here. A list that extends one of these lists, directly or
 # through another, admits what the entry admits.
-# - builder's AWS wildcard admits the host names of every AWS customer; it is
-#   kept until it is narrowed.
-# - github_ubuntu's 'umsa*' entry is an open namespace: it admits every Azure
-#   storage account whose name starts with 'umsa' (the hosted Ubuntu runners
-#   reach some), whoever registered it. It is accepted knowingly.
+# - builder's AWS wildcard is kept until it is narrowed.
+# - github_ubuntu's 'umsa*' entry is kept for the Azure storage accounts the
+#   hosted Ubuntu runners reach. It is accepted knowingly.
 WHITELIST_KNOWN_WIDE_PATTERNS = frozenset({
     ('builder', '*.amazonaws.com'),
     ('github_ubuntu', 'umsa*.blob.core.windows.net'),
