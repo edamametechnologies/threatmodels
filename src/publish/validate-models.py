@@ -813,9 +813,403 @@ def validate_threat_model(filename: str) -> None:
     print("Validation successful")
 
 
+# --- Named whitelists: who owns the names a domain pattern admits ---------------
+# Clients (flodbadd whitelists.rs, `single_domain_matches`) compare names in
+# ASCII lower case, and a dot as written: no name they compare ends in one.
+# A pattern that ends in '.*' admits the text before '.*' alone or followed by
+# a dot and any text (the validator refuses these first). In any other pattern
+# clients read the first '*' as any non-empty text, dots included:
+# '*.example.com' admits every name that ends in '.example.com',
+# 'cdn*.example.com' admits 'cdn1.example.com' and 'cdn.a.example.com',
+# '*cdn.example.com' admits 'a.cdn.example.com'. Clients read every other '*'
+# of a pattern as the character itself, which no host name holds; the
+# validator reads every '*' as a wildcard, which refuses no less. A family
+# form ('<chars>', '<digits:1-N>', `parse_family_pattern`) stands for part of
+# one label and never for a dot.
+#
+# The owner of a name is its registrable domain: the label left of the longest
+# suffix the name ends with, or left of its top-level label when it ends with
+# none. The suffixes are the rules of the Public Suffix List snapshot beside
+# this file (both its ICANN and its private sections), the published shared
+# hosting suffixes and the validator's own lists below. A pattern is accepted
+# when every name it admits has the same owner.
+
+# The Public Suffix List snapshot the whitelist validator reads, kept as
+# publicsuffix.org publishes it, under its Mozilla Public License 2.0 header.
+# A maintainer refreshes it by hand, in a reviewed commit; nothing fetches it
+# while the validator runs.
+PUBLIC_SUFFIX_LIST_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       'public_suffix_list.dat')
+
+# Shared hosting suffixes that neither the snapshot nor the published list
+# (cve-detection-params-db.json, `shared_hosting_public_suffixes`, read beside
+# the whitelists) holds, whose next label is a customer's (or, for
+# 't-msedge.net', an edge host that serves every customer of Microsoft's
+# edge), from the providers' documentation of the host names they give:
+# '<server>.database.windows.net', '<resource>.openai.azure.com',
+# '<account>.documents.azure.com', each with its private endpoint zone
+# ('<server>.privatelink.database.windows.net'),
+# '<account>.privatelink.blob.core.windows.net', '<org>.ingest.de.sentry.io',
+# '<project>.functions.supabase.co', '<server>.jfrog.io', '<org>.okta.com'.
+# A wildcard below the customer's label stays accepted
+# ('*.myserver.database.windows.net').
+WHITELIST_EXTRA_SHARED_SUFFIXES = frozenset({
+    't-msedge.net',
+    'database.windows.net', 'privatelink.database.windows.net',
+    'openai.azure.com', 'privatelink.openai.azure.com',
+    'documents.azure.com', 'privatelink.documents.azure.com',
+    'privatelink.blob.core.windows.net',
+    'ingest.de.sentry.io', 'functions.supabase.co', 'jfrog.io', 'okta.com',
+})
+
+# Shared hosting suffixes under which the provider puts its customers' names
+# below labels of its own (a service, a region or a zone), from the providers'
+# documentation: '<bucket>.s3.<region>.amazonaws.com',
+# '<label>.<region>.cloudapp.azure.com', '<endpoint>.z01.azurefd.net',
+# '<account>.z13.web.core.windows.net', '<service>.a.run.app',
+# '<account>.z<N>.blob.storage.azure.net', '<apim>.management.azure-api.net',
+# '<registry>.<region>.data.azurecr.io', '<tunnel>-<port>.<region>.devtunnels.ms',
+# '<domain>.lightning.force.com', '<domain>--<sandbox>.sandbox.my.salesforce.com',
+# '<client-id>.apps.googleusercontent.com'. A label a pattern fixes below them can
+# be the provider's own, so no wildcard or family span there is known to stay
+# within one customer. The snapshot names some of those labels (its rules
+# under 'amazonaws.com', '*.azurecontainer.io', '*.run.app'), not every one at
+# every depth. Not complete either.
+WHITELIST_DEEP_SHARED_SUFFIXES = frozenset({
+    'amazonaws.com', 'azure-api.net', 'azurecontainer.io', 'azurecr.io', 'azurefd.net',
+    'azurewebsites.net', 'cloudapp.azure.com', 'devtunnels.ms', 'elasticbeanstalk.com',
+    'force.com', 'googleusercontent.com', 'my.salesforce.com', 'run.app', 'storage.azure.net',
+    'web.core.windows.net',
+})
+
+# Known wide entries, by list and pattern (compared in lower case). Nothing
+# else may be added here. A list that extends one of these lists, directly or
+# through another, admits what the entry admits.
+# - builder's AWS wildcard is kept until it is narrowed.
+# - github_ubuntu's 'umsa*' entry is kept for the Azure storage accounts the
+#   hosted Ubuntu runners reach. It is accepted knowingly.
+WHITELIST_KNOWN_WIDE_PATTERNS = frozenset({
+    ('builder', '*.amazonaws.com'),
+    ('github_ubuntu', 'umsa*.blob.core.windows.net'),
+})
+
+_PUBLIC_SUFFIX_LISTS = {}
+
+
+def _public_suffix_label(label: str) -> str:
+    """A rule's label as a host name carries it: in lower case, and an
+    internationalised label in its ASCII form ('xn--' and its Punycode)."""
+    label = label.lower()
+    if label.isascii():
+        return label
+    return 'xn--' + label.encode('punycode').decode('ascii')
+
+
+def load_public_suffix_list(path: str = PUBLIC_SUFFIX_LIST_PATH) -> dict:
+    """The rules of the Public Suffix List file at `path`, by section:
+    {'icann' | 'private': {'names', 'wildcards', 'exceptions'}}. A rule
+    '*.x' is kept as 'x' in 'wildcards' ('x' and every 'label.x' are
+    suffixes), a rule '!a.x' as 'a.x' in 'exceptions' ('a.x' is a name, not a
+    suffix). A file that cannot be read, that starts with a byte-order mark,
+    or whose two sections are not both there and holding rules, refuses the
+    validation: without it the validator would read a provider's namespace
+    the published list misses as the name of one owner."""
+    if path in _PUBLIC_SUFFIX_LISTS:
+        return _PUBLIC_SUFFIX_LISTS[path]
+    try:
+        with open(path, encoding='utf-8') as file:
+            text = file.read()
+    except (OSError, UnicodeDecodeError) as err:
+        raise ValueError(f"the Public Suffix List snapshot {path} cannot be read ({err}): "
+                         f"the whitelists are validated with it") from err
+    # publicsuffix.org publishes the list without one; a copy saved with one
+    # is not the published file.
+    if text.startswith('\ufeff'):
+        raise ValueError(f"the Public Suffix List snapshot {path} starts with a byte-order mark: "
+                         f"keep the file as publicsuffix.org publishes it, without one")
+    lines = text.splitlines()
+    sections, current, ended = {}, None, set()
+    for number, line in enumerate(lines, 1):
+        line = line.strip()
+        marker = re.fullmatch(r'// ===(BEGIN|END) (ICANN|PRIVATE) DOMAINS===', line)
+        if marker:
+            name = marker.group(2).lower()
+            if marker.group(1) == 'BEGIN' and current is None and name not in sections:
+                current = name
+                sections[name] = {'names': set(), 'wildcards': set(), 'exceptions': set()}
+            elif marker.group(1) == 'END' and current == name:
+                current = None
+                ended.add(name)
+            else:
+                raise ValueError(f"the Public Suffix List snapshot {path} has a misplaced section "
+                                 f"marker at line {number}")
+            continue
+        if not line or line.startswith('//'):
+            continue
+        rule = line.split()[0]
+        if current is None:
+            raise ValueError(f"the Public Suffix List snapshot {path} has a rule outside its "
+                             f"sections at line {number}")
+        kind = 'names'
+        if rule.startswith('!'):
+            kind, rule = 'exceptions', rule[1:]
+        elif rule.startswith('*.'):
+            kind, rule = 'wildcards', rule[2:]
+        labels = rule.split('.')
+        if not all(labels) or any('*' in label or '!' in label for label in labels):
+            raise ValueError(f"the Public Suffix List snapshot {path} has a rule it cannot read "
+                             f"at line {number}")
+        sections[current][kind].add('.'.join(_public_suffix_label(label) for label in labels))
+    if set(sections) != {'icann', 'private'} or ended != {'icann', 'private'} \
+            or not all(section['names'] for section in sections.values()):
+        raise ValueError(f"the Public Suffix List snapshot {path} does not hold both of its "
+                         f"sections (ICANN and PRIVATE) with their rules")
+    psl = {name: {kind: frozenset(rules) for kind, rules in section.items()}
+           for name, section in sections.items()}
+    _PUBLIC_SUFFIX_LISTS[path] = psl
+    return psl
+
+
+class WhitelistSuffixes:
+    """The suffixes the whitelist validator reads: `shared`, exact shared
+    hosting suffixes, and `psl`, the rules `load_public_suffix_list` returns
+    (None for none). The private section's rules are shared hosting suffixes,
+    the ICANN section's public suffixes."""
+
+    def __init__(self, shared, psl=None):
+        icann = (psl or {}).get('icann', {})
+        private = (psl or {}).get('private', {})
+        self.shared = frozenset(shared) | private.get('names', frozenset())
+        self.public = icann.get('names', frozenset())
+        self.shared_wildcards = private.get('wildcards', frozenset())
+        self.public_wildcards = icann.get('wildcards', frozenset())
+        self.exceptions = icann.get('exceptions', frozenset()) | private.get('exceptions', frozenset())
+        # Every suffix by each shorter name it ends in, with the labels left
+        # of that name ('*' for a wildcard rule's any label), in the order of
+        # the suffixes as the lists write them.
+        self._longer = {}
+        rules = [(tuple(name.split('.')), name) for name in self.shared | self.public]
+        rules += [(('*',) + tuple(name.split('.')), '*.' + name)
+                  for name in self.shared_wildcards | self.public_wildcards]
+        for labels, written in rules:
+            for k in range(1, len(labels)):
+                self._longer.setdefault('.'.join(labels[k:]), []).append((labels[:k], written))
+        for entries in self._longer.values():
+            entries.sort(key=lambda entry: entry[1])
+
+    def kind(self, name):
+        """'shared hosting suffix' or 'public suffix' when `name` is one,
+        else None. A wildcard rule '*.x' makes 'x' a suffix too, as the
+        list's own test vectors read it ('city.kobe.jp' is the registrable
+        name of 'www.city.kobe.jp' under '*.kobe.jp'). An exception rule makes
+        its name a name, not a suffix."""
+        if name in self.exceptions:
+            return None
+        parent = name.split('.', 1)[1] if '.' in name else None
+        if name in self.shared or name in self.shared_wildcards or parent in self.shared_wildcards:
+            return "shared hosting suffix"
+        if name in self.public or name in self.public_wildcards or parent in self.public_wildcards:
+            return "public suffix"
+        return None
+
+    def longer_than(self, name):
+        """The suffixes longer than `name` that end in it, as (the labels left
+        of it, '*' standing for any label; the suffix as its list writes it;
+        its kind)."""
+        for left, written in self._longer.get(name, ()):
+            rest = written[2:] if written.startswith('*.') else None
+            shared = written in self.shared if rest is None else rest in self.shared_wildcards
+            yield left, written, "shared hosting suffix" if shared else "public suffix"
+
+
+def whitelist_suffixes(published, psl_path: str = PUBLIC_SUFFIX_LIST_PATH) -> WhitelistSuffixes:
+    """The suffixes the whitelist validator reads: the Public Suffix List
+    snapshot, the published shared hosting suffixes in lower case, and the
+    validator's own lists above. Removing an entry from the published list
+    loosens this validator, unless the snapshot or its own lists hold it."""
+    return WhitelistSuffixes(
+        frozenset(s.lower() for s in published if isinstance(s, str))
+        | WHITELIST_EXTRA_SHARED_SUFFIXES | WHITELIST_DEEP_SHARED_SUFFIXES,
+        load_public_suffix_list(psl_path))
+
+
+def _whitelist_family_parts(p: str):
+    """The text before the span of a family pattern clients read (flodbadd
+    whitelists.rs, `parse_family_pattern`), a regular expression of the text
+    the span stands for (`family_pattern_matches`), and the text after the
+    span: exactly one '<chars>' or '<digits:1-N>' span (N from 1 to 63, no
+    leading zero) and no other '<', '>' or '*'. None for any other pattern
+    that holds '<' or '>': clients match no name with it."""
+    start = p.find('<')
+    end = p.find('>', start) if start >= 0 else -1
+    if end < 0:
+        return None
+    head, token, tail = p[:start], p[start:end + 1], p[end + 1:]
+    if any(c in part for part in (head, tail) for c in '<>*'):
+        return None
+    if token == '<chars>':
+        return head, r'[a-z0-9_-]+', tail
+    digits = re.fullmatch(r'<digits:1-([1-9][0-9]*)>', token)
+    if digits and int(digits.group(1)) <= 63:
+        return head, r'[0-9]{1,%d}' % int(digits.group(1)), tail
+    return None
+
+
+def whitelist_domain_pattern_problem(pattern: str, list_name: str, suffixes: WhitelistSuffixes):
+    """Why a domain pattern of the named whitelist `list_name` admits names of
+    more than one owner, or no host name at all; None when every name it
+    admits has the same owner. `suffixes` is what `whitelist_suffixes`
+    returns."""
+    p = pattern.strip().lower()
+    # Clients compare the dot as written, and no name they compare ends in one.
+    if p.endswith('.'):
+        return "ends in a dot: it matches no host name"
+    # Clients compare host names as they arrive, an internationalised label in
+    # its ASCII form ('xn--' and its Punycode), and lower only ASCII letters.
+    # Read as written: Python's lower() maps some characters onto ASCII
+    # letters (U+212A KELVIN SIGN onto 'k').
+    if not pattern.isascii():
+        return ("holds a non-ASCII character: it matches no host name. Write the name in its "
+                "ASCII (xn--) form; clients compare ASCII names")
+    if not p:
+        return "has no label: it matches no name"
+    labels = p.split('.')
+    if '' in labels:
+        return "has an empty label: it matches no host name"
+    if '<' in p or '>' in p:
+        parts = _whitelist_family_parts(p)
+        if parts is None:
+            return ("holds '<' or '>' and is not a family form clients read (one '<chars>' or "
+                    "'<digits:1-N>' span, no '*'): it matches no name")
+        head, span_class, tail = parts
+        noun, spans_dots, whole_labels = "a family span", False, False
+    elif '*' in p:
+        if all(set(label) == {'*'} for label in labels):
+            return "has no label but wildcards: it admits names of every owner"
+        if p.endswith('.*'):
+            return "ends in a wildcard label: it admits names under every top-level domain, of every owner"
+        last = p.rindex('*')
+        head, tail = p[:p.index('*')], p[last + 1:]
+        noun, spans_dots = "a wildcard", True
+        # Whole labels of wildcards only, left of the fixed labels: '*.', '*.*.'.
+        whole_labels = tail.startswith('.') and set(p[:last + 1]) <= {'*', '.'}
+    else:
+        return None
+    if (list_name, p) in WHITELIST_KNOWN_WIDE_PATTERNS:
+        return None
+    if '.' not in tail:
+        return f"has {noun} in its last label: it admits names under more than one top-level domain"
+    # The labels right of every wildcard: no name the pattern admits changes them.
+    first, fixed = tail.split('.', 1)
+    fixed_labels = fixed.split('.')
+
+    def whose(suffix_kind):
+        return "customer of" if suffix_kind == "shared hosting suffix" else "owner under"
+
+    # The longest suffix the fixed labels end with, else the top-level label.
+    suffix_len = next((n for n in range(len(fixed_labels), 1, -1)
+                       if suffixes.kind('.'.join(fixed_labels[-n:]))), 1)
+    suffix = '.'.join(fixed_labels[-suffix_len:])
+    suffix_kind = suffixes.kind(suffix) if suffix_len > 1 else "top-level domain"
+    # The registrable label, left of the suffix, must be one of the fixed labels.
+    registrable = suffix_len + 1
+    if len(fixed_labels) < registrable:
+        if whole_labels and suffix_kind == "top-level domain":
+            return f"is a wildcard over a single label: it admits names of every owner under '{suffix}'"
+        if whole_labels:
+            return (f"is a wildcard over the {suffix_kind} '{suffix}': "
+                    f"it admits the names of every {whose(suffix_kind)} it")
+        return (f"has {noun} in the label left of the {suffix_kind} '{suffix}': "
+                f"it admits names of more than one {whose(suffix_kind)} it")
+    # The pattern can also complete a suffix longer than the fixed labels; a
+    # label left of that suffix then names another owner. A wildcard rule
+    # ('*.x') stands for every 'label.x', an exception's label included:
+    # reading exceptions here would refuse less, never more.
+    # A wildcard stands for dots too: '*.core.windows.net',
+    # 'x*.core.windows.net' and '*blob.core.windows.net' admit names under
+    # 'blob.core.windows.net'.
+    if spans_dots:
+        for left, parent, parent_kind in suffixes.longer_than(fixed):
+            if left == ('*',) or '.'.join(left).endswith(first):
+                if whole_labels:
+                    return (f"is a wildcard over '{fixed}', a parent of the {parent_kind} "
+                            f"'{parent}': it admits the names of every {whose(parent_kind)} '{parent}'")
+                return (f"has a wildcard left of '{fixed}' that can complete the {parent_kind} "
+                        f"'{parent}' (a wildcard stands for dots too): it admits names of more "
+                        f"than one {whose(parent_kind)} '{parent}'")
+    # A family span stands for part of one label, which with the labels the
+    # pattern fixes around it can make the suffix: 'foo.<chars>.windows.net'
+    # admits 'foo.servicebus.windows.net' (customer 'foo' of
+    # 'servicebus.windows.net') and 'foo.x.windows.net' (a name of the owner
+    # of 'windows.net'); 'x.<chars>.core.windows.net' admits
+    # 'x.blob.core.windows.net'. The span must stand for text of its class,
+    # and a fixed label must stay left of the suffix.
+    else:
+        *head_labels, label_head = head.split('.')
+        for left, parent, parent_kind in suffixes.longer_than(fixed):
+            *parent_labels, span_label = left
+            middle = span_label[len(label_head):len(span_label) - len(first)]
+            if span_label == '*':
+                fits = True
+            else:
+                fits = (len(span_label) > len(label_head) + len(first)
+                        and span_label.startswith(label_head) and span_label.endswith(first)
+                        and re.fullmatch(span_class, middle) is not None)
+            if (fits and len(head_labels) > len(parent_labels)
+                    and all(want in ('*', have) for want, have in
+                            zip(parent_labels, head_labels[len(head_labels) - len(parent_labels):]))):
+                return (f"has a family span that can complete the {parent_kind} '{parent}': "
+                        f"it admits names of {'a customer of' if parent_kind == 'shared hosting suffix' else 'an owner under'} "
+                        f"'{parent}' and names of other owners")
+    for deep in sorted(WHITELIST_DEEP_SHARED_SUFFIXES):
+        if fixed.endswith('.' + deep):
+            return (f"has {noun} under the shared hosting suffix '{deep}', where the provider names "
+                    f"its customers below labels of its own (a service, a region or a zone): "
+                    f"it can admit names of more than one customer of it")
+    return None
+
+
+# IPv6 ranges whose addresses carry an IPv4 address, with the bit at which
+# the floor reads it and where it sits: the NAT64 well-known prefix (RFC 6052,
+# the last 32 bits), the NAT64 local-use prefix (RFC 8215: the network's
+# operator chooses the RFC 6052 prefix length, /48, /56, /64 or /96, which puts
+# the address at bit 48, 56, 72 or 96; the floor is the /96 layout's, the
+# latest, so a network fixes at least 8 bits of the address in every layout
+# and the whole address in the others), 6to4 (RFC 3056, bits 16 to 47) and
+# Teredo (RFC 4380: the server's address in bits 32 to 63, the client's,
+# inverted, in the last 32 bits; the client is the destination, so its address
+# is the one held to the floor). A session to an IPv4 destination reached
+# through one of them is an IPv6 session, so such a network is held to the
+# IPv4 floor: at least 8 bits of the embedded address fixed.
+WHITELIST_IPV6_EMBEDDED_IPV4 = (
+    (ipaddress.ip_network('64:ff9b::/96'), 96, "NAT64 well-known prefix",
+     "in their last 32 bits"),
+    (ipaddress.ip_network('64:ff9b:1::/48'), 96, "NAT64 local-use prefix",
+     "at bit 48, 56, 72 or 96, as the operator's prefix length places it"),
+    (ipaddress.ip_network('2002::/16'), 16, "6to4 range", "in bits 16 to 47"),
+    (ipaddress.ip_network('2001::/32'), 96, "Teredo range",
+     "in their last 32 bits (the Teredo client's, inverted; the client is the destination)"),
+)
+
+
+def whitelist_ipv6_embedded_ipv4_problem(network):
+    """Why an IPv6 network can admit more than an IPv4 /8 of the IPv4
+    addresses a translation or tunnelling range carries; None otherwise."""
+    if network.version != 6:
+        return None
+    for embedding, start, name, where in WHITELIST_IPV6_EMBEDDED_IPV4:
+        floor = start + 8
+        if network.overlaps(embedding) and network.prefixlen < floor:
+            return (f"overlaps the {name} {embedding}, whose addresses carry an IPv4 address "
+                    f"{where}: a prefix shorter than /{floor} can admit more than an IPv4 /8 "
+                    f"of the destinations reached through it")
+    return None
+
+
 # Validate whitelist against WhitelistsJSON Rust structure
 # pub struct WhitelistEndpoint {
 #     pub domain: Option<String>,
+#     pub domains: Option<Vec<String>>,
 #     pub ip: Option<String>,
 #     pub port: Option<u16>,
 #     pub protocol: Option<String>,
@@ -824,6 +1218,7 @@ def validate_threat_model(filename: str) -> None:
 #     pub as_owner: Option<String>,
 #     pub process: Option<String>,
 #     pub description: Option<String>,
+#     pub unresolved_only: Option<bool>,
 # }
 # pub struct WhitelistInfo {
 #     pub name: String,
@@ -841,12 +1236,28 @@ def validate_whitelist(filename: str) -> None:
     allowed_info_keys = {'name', 'extends', 'endpoints'}
     required_info_keys = {'name', 'endpoints'}
     allowed_endpoint_keys = {
-        'domain', 'ip', 'port', 'protocol', 'as_number', 'as_country',
-        'as_owner', 'process', 'description'
+        'domain', 'domains', 'ip', 'port', 'protocol', 'as_number', 'as_country',
+        'as_owner', 'process', 'description', 'unresolved_only'
     }
+
+    # The Public Suffix List snapshot beside this file is read first: a missing
+    # or unreadable snapshot refuses the validation (`load_public_suffix_list`).
+    load_public_suffix_list()
 
     with open(filename, 'r', encoding="utf-8") as file:
         data = json.load(file)
+
+    # The suffixes are the snapshot's, the published shared hosting suffixes
+    # (cve-detection-params-db.json, `shared_hosting_public_suffixes`) and the
+    # validator's own (`whitelist_suffixes`). Removing an entry from the
+    # published list loosens this validator unless the snapshot or its own
+    # lists hold it.
+    cve_params = _sibling_cve_detection_params(filename)
+    if cve_params is None or not isinstance(cve_params.get('shared_hosting_public_suffixes'), list):
+        raise ValueError(
+            "whitelists-db.json is validated with cve-detection-params-db.json beside it: "
+            "the shared hosting suffixes (shared_hosting_public_suffixes) are read from it")
+    suffixes = whitelist_suffixes(cve_params['shared_hosting_public_suffixes'])
 
     if not isinstance(data, dict):
         raise ValueError("Data is not a valid JSON object")
@@ -865,6 +1276,7 @@ def validate_whitelist(filename: str) -> None:
     if not isinstance(data['whitelists'], list):
         raise ValueError("Top-level 'whitelists' must be a list")
 
+    list_names = set()
     for i, info in enumerate(data['whitelists']):
         if not isinstance(info, dict):
             raise ValueError(f"Item at whitelists[{i}] is not a valid object")
@@ -879,6 +1291,11 @@ def validate_whitelist(filename: str) -> None:
 
         if not isinstance(info['name'], str):
             raise ValueError(f"'name' in whitelists[{i}] must be a string")
+        # Clients keep the last list of a name: an earlier one is dropped.
+        if info['name'] in list_names:
+            raise ValueError(f"whitelists[{i}] has the name '{info['name']}' of an earlier list: "
+                             f"clients keep only the last list of a name")
+        list_names.add(info['name'])
         if 'extends' in info and info['extends'] is not None:
              if not isinstance(info['extends'], list) or not all(isinstance(item, str) for item in info['extends']):
                  raise ValueError(f"'extends' in whitelists[{i}] must be a list of strings or null")
@@ -900,6 +1317,19 @@ def validate_whitelist(filename: str) -> None:
             # Type checks for optional fields
             if 'domain' in endpoint and endpoint['domain'] is not None and not isinstance(endpoint['domain'], str):
                 raise ValueError(f"'domain' in {path} must be a string or null")
+            # Clients read 'domains' and ignore 'domain' when both are set.
+            if endpoint.get('domains') is not None:
+                domains = endpoint['domains']
+                if not isinstance(domains, list) or not domains \
+                        or not all(isinstance(d, str) and d.strip() for d in domains):
+                    raise ValueError(f"'domains' in {path} must be a non-empty list of names or null")
+                if endpoint.get('domain') is not None:
+                    raise ValueError(f"{path} sets both 'domain' and 'domains'")
+            for pattern in ([endpoint['domain']] if isinstance(endpoint.get('domain'), str) else []) \
+                    + (endpoint.get('domains') or []):
+                problem = whitelist_domain_pattern_problem(pattern, whitelist_name, suffixes)
+                if problem:
+                    raise ValueError(f"{path}: domain pattern '{pattern}' {problem}")
             if 'ip' in endpoint and endpoint['ip'] is not None:
                  if not isinstance(endpoint['ip'], str):
                      raise ValueError(f"'ip' in {path} must be a string or null")
@@ -911,25 +1341,205 @@ def validate_whitelist(filename: str) -> None:
                          ipaddress.ip_address(endpoint['ip'])
                  except ValueError as ip_err:
                      raise ValueError(f"Invalid 'ip' format in {path}: {endpoint['ip']} ({ip_err})")
+                 # A network wider than an IPv4 /8 or an IPv6 /16 spans
+                 # unrelated owners.
+                 network = ipaddress.ip_network(endpoint['ip'], strict=False)
+                 shortest = 8 if network.version == 4 else 16
+                 if network.prefixlen < shortest:
+                     raise ValueError(f"'ip' in {path} is a prefix shorter than /{shortest}: {endpoint['ip']}")
+                 problem = whitelist_ipv6_embedded_ipv4_problem(network)
+                 if problem:
+                     raise ValueError(f"'ip' in {path} {problem}: {endpoint['ip']}")
             if 'port' in endpoint and endpoint['port'] is not None:
-                 if not isinstance(endpoint['port'], int):
+                 if isinstance(endpoint['port'], bool) or not isinstance(endpoint['port'], int):
                      raise ValueError(f"'port' in {path} must be an integer or null")
                  if not (0 <= endpoint['port'] <= 65535):
                      raise ValueError(f"'port' in {path} must be between 0 and 65535")
             if 'protocol' in endpoint and endpoint['protocol'] is not None and not isinstance(endpoint['protocol'], str):
                 raise ValueError(f"'protocol' in {path} must be a string or null")
-            if 'as_number' in endpoint and endpoint['as_number'] is not None and not isinstance(endpoint['as_number'], int):
-                 raise ValueError(f"'as_number' in {path} must be an integer or null")
+            # JSON true and false are Python ints; clients refuse them here.
+            if 'as_number' in endpoint and endpoint['as_number'] is not None:
+                 as_number = endpoint['as_number']
+                 if isinstance(as_number, bool) or not isinstance(as_number, int):
+                     raise ValueError(f"'as_number' in {path} must be an integer or null")
+                 # AS 0 is reserved (RFC 7607): no network is announced by it.
+                 if not (1 <= as_number <= 4294967295):
+                     raise ValueError(f"'as_number' in {path} must be between 1 and 4294967295")
             if 'as_country' in endpoint and endpoint['as_country'] is not None and not isinstance(endpoint['as_country'], str):
                 raise ValueError(f"'as_country' in {path} must be a string or null")
             if 'as_owner' in endpoint and endpoint['as_owner'] is not None and not isinstance(endpoint['as_owner'], str):
                  raise ValueError(f"'as_owner' in {path} must be a string or null")
+            # Clients compare the owner name whole (ignoring ASCII case): a
+            # blank one names no network owner.
+            if isinstance(endpoint.get('as_owner'), str) and not endpoint['as_owner'].strip():
+                raise ValueError(f"'as_owner' in {path} is blank: it names no network owner")
             if 'process' in endpoint and endpoint['process'] is not None and not isinstance(endpoint['process'], str):
                  raise ValueError(f"'process' in {path} must be a string or null")
             if 'description' in endpoint and endpoint['description'] is not None and not isinstance(endpoint['description'], str):
                 raise ValueError(f"'description' in {path} must be a string or null")
+            # Clients before 2.0.3 refuse a file that carries this key and keep
+            # the copy they hold.
+            if 'unresolved_only' in endpoint and endpoint['unresolved_only'] is not None and not isinstance(endpoint['unresolved_only'], bool):
+                raise ValueError(f"'unresolved_only' in {path} must be a boolean or null")
+            names_owner = any(endpoint.get(k) is not None for k in ('as_number', 'as_country', 'as_owner'))
+            names_domain = endpoint.get('domain') is not None or endpoint.get('domains') is not None
+            # Networks wider than /8 (IPv4) or /16 (IPv6) are refused above.
+            names_address = endpoint.get('ip') is not None
+            # A country is not an owner: an entry keyed on the country alone
+            # admits every network registered there.
+            if names_owner and not names_domain and not names_address \
+                    and endpoint.get('as_number') is None and endpoint.get('as_owner') is None:
+                raise ValueError(f"{path} names a country ('as_country') and no network owner: name an 'as_number' or 'as_owner'")
+            # An entry that names a network owner and neither a name nor an
+            # address applies only to destinations without a name.
+            if names_owner and not names_domain and not names_address \
+                    and endpoint.get('unresolved_only') is not True:
+                raise ValueError(f"{path} names a network owner without a name or an address: it must set 'unresolved_only'")
+            # The flag restricts an entry to destinations without a name; on
+            # an entry that names one it is a contradiction.
+            if names_domain and endpoint.get('unresolved_only') is not None:
+                raise ValueError(f"{path} names a destination and sets 'unresolved_only'")
+            # An entry that names no destination (no name, address or network
+            # owner) admits every destination on its port. The one kept is
+            # NTP: UDP on port 123.
+            if not names_owner and not names_domain and not names_address:
+                protocol = endpoint.get('protocol')
+                if not (endpoint.get('port') == 123 and isinstance(protocol, str) and protocol.upper() == 'UDP'):
+                    raise ValueError(f"{path} names no destination (no domain, address or network owner): only UDP on port 123 may")
 
     print("Whitelist validation successful")
+
+
+# Validate the shared-infrastructure owners against SharedInfrastructureJSON
+# (flodbadd whitelists.rs):
+# pub struct SharedInfrastructureJSON {
+#     pub date: String,
+#     pub signature: String,
+#     pub shared_infrastructure_owners: Vec<String>,
+# }
+# The list is a guard: an address entry of a whitelist never covers a named
+# destination whose AS owner contains one of its keywords, and the learner
+# never learns such an address. Clients refuse the whole file when the list is
+# empty or one entry is not a keyword they read (`owner_keyword_problem`), and
+# keep the list they hold. This check is stricter than the clients on three
+# mistakes that are still readable: a keyword shorter than
+# SHARED_INFRASTRUCTURE_OWNER_MIN_LEN, a generic keyword
+# (`generic_owner_keyword_problem`), both of which would mark networks of
+# every kind as shared, and a duplicate.
+SHARED_INFRASTRUCTURE_OWNER_MIN_LEN = 3
+
+# Words found in the AS owner names of networks of every kind, which say
+# nothing of whether a network's addresses are shared: legal forms, domain
+# suffixes, and words for a company or a network operator in general. A
+# keyword made only of such words (or of words shorter than
+# SHARED_INFRASTRUCTURE_OWNER_MIN_LEN) is refused: the clients match a keyword
+# anywhere in the owner name, so "llc" or "net" would mark most networks as
+# shared. Words that name a kind of shared service, such as "cdn", are not
+# here.
+GENERIC_OWNER_WORDS = frozenset({
+    # Legal forms
+    "ab", "ag", "aps", "as", "asa", "bhd", "bv", "co", "corp", "corporation",
+    "cv", "doo", "eirl", "ev", "gmbh", "inc", "incorporated", "jsc", "kft",
+    "kg", "kk", "limited", "llc", "llp", "lp", "ltd", "ltda", "mbh", "nv",
+    "ooo", "oy", "oyj", "pjsc", "plc", "pte", "pty", "pvt", "sa", "sab",
+    "sarl", "sas", "sdn", "spa", "sl", "sp", "sro", "srl", "zrt",
+    # Domain suffixes
+    "biz", "com", "info", "net", "org",
+    # Words for a company or a network operator in general
+    "and", "broadband", "communication", "communications", "company",
+    "enterprise", "enterprises", "global", "group", "holding", "holdings",
+    "international", "internet", "isp", "network", "networks", "of",
+    "service", "services", "solution", "solutions", "system", "systems",
+    "tech", "technologies", "technology", "telecom", "telecommunication",
+    "telecommunications", "the",
+})
+
+
+def generic_owner_keyword_problem(entry):
+    """Why `entry`, a keyword the clients read, is too generic to publish, or None.
+
+    The keyword's words are its runs of lowercase letters and digits. It is
+    refused when it has none, or when each of them is shorter than
+    SHARED_INFRASTRUCTURE_OWNER_MIN_LEN or part of a generic word
+    (GENERIC_OWNER_WORDS): the clients match the keyword anywhere in the owner
+    name, so "ice" matches every owner that says "services" and "work" every
+    one that says "network". Such a keyword names no owner and would match
+    networks of every kind."""
+    words = re.findall(r"[a-z0-9]+", entry)
+    if not words:
+        return "holds no letter or digit"
+    distinctive = [w for w in words
+                   if len(w) >= SHARED_INFRASTRUCTURE_OWNER_MIN_LEN
+                   and not any(w in g for g in GENERIC_OWNER_WORDS)]
+    if not distinctive:
+        return "is generic (a legal form, a domain suffix or a common word, which most owner names contain)"
+    return None
+
+
+def owner_keyword_problem(entry):
+    """Why a client would not read `entry` as an owner keyword, or None.
+
+    The client rule (flodbadd `is_owner_keyword`): a non-empty string of
+    printable ASCII characters, none of them an uppercase letter, with no
+    space at either end. The matcher lowercases the AS owner and looks for
+    the keyword in it, so an uppercase or padded keyword would never match."""
+    if not isinstance(entry, str):
+        return "is not a string"
+    if entry == "":
+        return "is empty"
+    if any(not (0x20 <= ord(c) <= 0x7e) for c in entry):
+        return "holds a character that is not printable ASCII"
+    if any('A' <= c <= 'Z' for c in entry):
+        return "holds an uppercase letter"
+    if entry != entry.strip(' '):
+        return "starts or ends with a space"
+    return None
+
+
+def validate_shared_infrastructure(filename: str) -> None:
+    required_top_keys = {'date', 'signature', 'shared_infrastructure_owners'}
+
+    with open(filename, 'r', encoding="utf-8") as file:
+        data = json.load(file)
+
+    if not isinstance(data, dict):
+        raise ValueError("Data is not a valid JSON object")
+
+    actual_top_keys = set(data.keys())
+    if not required_top_keys.issubset(actual_top_keys):
+        missing = required_top_keys - actual_top_keys
+        raise ValueError(f"Missing required top-level keys: {missing}")
+    if not actual_top_keys.issubset(required_top_keys):
+        extra = actual_top_keys - required_top_keys
+        raise ValueError(f"Unexpected top-level keys: {extra}")
+
+    _validate_date_string(data.get('date'), 'shared infrastructure')
+    _validate_signature_and_sidecar(filename, data, signature_required=True)
+
+    owners = data['shared_infrastructure_owners']
+    if not isinstance(owners, list):
+        raise ValueError("'shared_infrastructure_owners' must be a list")
+    if not owners:
+        raise ValueError("'shared_infrastructure_owners' is empty: clients refuse the file")
+    seen = set()
+    for i, entry in enumerate(owners):
+        where = f"shared_infrastructure_owners[{i}]"
+        problem = owner_keyword_problem(entry)
+        if problem is not None:
+            raise ValueError(f"{where} {problem}: clients refuse the file")
+        if len(entry) < SHARED_INFRASTRUCTURE_OWNER_MIN_LEN:
+            raise ValueError(
+                f"{where} ({entry!r}) is shorter than {SHARED_INFRASTRUCTURE_OWNER_MIN_LEN} "
+                "characters: it would mark almost every network as shared")
+        generic = generic_owner_keyword_problem(entry)
+        if generic is not None:
+            raise ValueError(
+                f"{where} ({entry!r}) {generic}: it would mark networks of every kind as shared")
+        if entry in seen:
+            raise ValueError(f"{where} ({entry!r}) is listed twice")
+        seen.add(entry)
+
+    print("Shared infrastructure validation successful")
 
 
 # Validate blacklist against BlacklistsJSON Rust structure
@@ -3279,6 +3889,20 @@ def validate_cve_detection_params(filename: str) -> None:
     for entry in data['package_index_hosts']:
         if not re.fullmatch(r'[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+', entry):
             raise ValueError(f"package_index_hosts entry {entry!r} must be a lower-case host name, without scheme, port, path or wildcard")
+    # Shared-hosting public suffixes: compared label by label with a
+    # lower-cased destination name. The whitelist learner and the divergence
+    # grant guard read the list as a guard (an entry keeps names apart), and
+    # the learner reads the policy as unread when one entry is not a host
+    # name, so the list is strict: one bad entry refuses the file.
+    suffixes = data['shared_hosting_public_suffixes']
+    if not suffixes:
+        raise ValueError("shared_hosting_public_suffixes must be non-empty")
+    for entry in suffixes:
+        if not isinstance(entry, str) or not re.fullmatch(
+                r'[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+', entry):
+            raise ValueError(f"shared_hosting_public_suffixes entry {entry!r} must be a lower-case host name, without scheme, port, path, wildcard or surrounding dot")
+    if len(set(suffixes)) != len(suffixes):
+        raise ValueError("shared_hosting_public_suffixes has duplicates")
     # Each family is two or more registrable domains of one service; a grant
     # of one member covers the others and their subdomains, so a member may
     # not sit in two families, under another member, or at or under a
@@ -5837,6 +6461,8 @@ if __name__ == "__main__":
                  validate_whitelist(arg)
             elif filename.startswith("blacklist"):
                  validate_blacklist(arg)
+            elif filename.startswith("shared-infrastructure"):
+                 validate_shared_infrastructure(arg)
             elif filename.startswith("lanscan-vendor-vulns"):
                  validate_vendor_vulns(arg)
             elif filename.startswith("sensitive-paths"):

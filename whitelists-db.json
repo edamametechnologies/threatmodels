@@ -1,6 +1,6 @@
 {
-  "date": "September 27th 2025",
-  "signature": "1b2d2702ddd17aecd0d2e409c88fa2376c582407a51414f94640723415d66afa",
+  "date": "December 11th 2026",
+  "signature": "b26630c710b44d8e809040261a0da24b41b813b02be6234d4a841dc24cf723bb",
   "whitelists": [
     {
       "endpoints": [
@@ -33,58 +33,65 @@
           "process": "edamame_posture"
         },
         {
-          "description": "EDAMAME backend",
-          "domain": "*.execute-api.eu-west-1.amazonaws.com",
-          "port": 443,
-          "process": "edamame_posture"
-        },
-        {
           "description": "EDAMAME website",
           "domain": "www.edamame.tech",
-          "port": 443,
-          "process": "edamame_posture"
-        },
-        {
-          "description": "EDAMAME backend",
-          "domain": "*.compute-1.amazonaws.com",
-          "port": 443,
-          "process": "edamame_posture"
-        },
-        {
-          "description": "EDAMAME backend",
-          "domain": "*.compute.amazonaws.com",
-          "port": 443,
-          "process": "edamame_posture"
-        },
-        {
-          "description": "Azure Front Door",
-          "domain": "*.azurefd.net",
-          "port": 443,
-          "process": "edamame_posture"
-        },
-        {
-          "description": "Azure Blob Storage",
-          "domain": "*.blob.core.windows.net",
-          "port": 443,
-          "process": "edamame_posture"
-        },
-        {
-          "description": "Google Cloud Platform services",
-          "domain": "*.bc.googleusercontent.com",
-          "port": 443,
-          "process": "edamame_posture"
+          "port": 443
         },
         {
           "as_number": 13335,
           "description": "Cloudflare (https)",
           "port": 443,
-          "process": "edamame_posture"
+          "process": "edamame_posture",
+          "unresolved_only": true
         },
         {
           "as_number": 13335,
           "description": "Cloudflare (http)",
           "port": 80,
+          "process": "edamame_posture",
+          "unresolved_only": true
+        },
+        {
+          "description": "EDAMAME backend",
+          "domain": "backend-score-prod.edamame.tech",
+          "port": 443
+        },
+        {
+          "description": "EDAMAME backend",
+          "domain": "backend-assistance-prod.edamame.tech",
+          "port": 443
+        },
+        {
+          "description": "EDAMAME backend",
+          "domain": "backend-agentic-prod.edamame.tech",
+          "port": 443
+        },
+        {
+          "description": "Connection to IPify service (https)",
+          "domain": "api.ipify.org",
+          "port": 443
+        },
+        {
+          "description": "Connection to Mixpanel analytics (EU)",
+          "domain": "api-eu.mixpanel.com",
+          "port": 443
+        },
+        {
+          "description": "EDAMAME error reports",
+          "domain": "o4505427156795392.ingest.sentry.io",
+          "port": 443
+        },
+        {
+          "description": "EDAMAME threat models",
+          "domain": "raw.githubusercontent.com",
+          "port": 443,
           "process": "edamame_posture"
+        },
+        {
+          "description": "EDAMAME threat models",
+          "domain": "raw.githubusercontent.com",
+          "port": 443,
+          "process": "edamame_posture.exe"
         }
       ],
       "extends": null,
@@ -94,18 +101,14 @@
       "endpoints": [
         {
           "description": "Connection to NTP",
-          "port": 123
+          "port": 123,
+          "protocol": "UDP"
         },
         {
           "description": "Connection to Dart/Flutter package repository",
           "domain": "pub.dev",
           "port": 443,
           "process": "dart"
-        },
-        {
-          "description": "Connection to Googleusercontent (WARNING too permissive but required for Dart/Flutter and others)",
-          "domain": "*.googleusercontent.com",
-          "port": 443
         },
         {
           "description": "Connection to Chromium source code repository",
@@ -118,16 +121,6 @@
           "port": 443
         },
         {
-          "description": "Connection to Fastly (https)",
-          "domain": "*.fastly.net",
-          "port": 443
-        },
-        {
-          "description": "Connection to CloudFront (https)",
-          "domain": "*.cloudfront.net",
-          "port": 443
-        },
-        {
           "description": "Connection to AWS services",
           "domain": "*.amazonaws.com",
           "port": 443
@@ -135,22 +128,26 @@
         {
           "as_number": 396982,
           "description": "Connection to Google Cloud Platform (https) (ASN: 396982, Country: US, Owner: GOOGLE-CLOUD-PLATFORM)",
-          "port": 443
+          "port": 443,
+          "unresolved_only": true
         },
         {
           "as_number": 15169,
           "description": "Connection to Google services (https) (ASN: 15169, Country: US, Owner: GOOGLE)",
-          "port": 443
+          "port": 443,
+          "unresolved_only": true
         },
         {
           "as_number": 16509,
           "description": "Connection to Amazon services (https) (ASN: 16509, Country: US, Owner: AMAZON-02)",
-          "port": 443
+          "port": 443,
+          "unresolved_only": true
         },
         {
           "as_number": 54113,
           "description": "Connection to Fastly services (https) (ASN: 54113, Country: US, Owner: FASTLY)",
-          "port": 443
+          "port": 443,
+          "unresolved_only": true
         },
         {
           "description": "Connection to Google DNS over TLS",
@@ -195,6 +192,71 @@
         {
           "description": "Connection to DigiCert",
           "domain": "*.digicert.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to the Rust crate index",
+          "domain": "index.crates.io",
+          "port": 443
+        },
+        {
+          "description": "Connection to Rust crate downloads",
+          "domain": "static.crates.io",
+          "port": 443
+        },
+        {
+          "description": "Connection to Rust toolchain downloads",
+          "domain": "static.rust-lang.org",
+          "port": 443
+        },
+        {
+          "description": "Connection to the Rust toolchain installer",
+          "domain": "sh.rustup.rs",
+          "port": 443
+        },
+        {
+          "description": "Connection to the Python package index",
+          "domain": "pypi.org",
+          "port": 443
+        },
+        {
+          "description": "Connection to Python package downloads",
+          "domain": "files.pythonhosted.org",
+          "port": 443
+        },
+        {
+          "description": "Connection to the Ruby package index",
+          "domain": "index.rubygems.org",
+          "port": 443
+        },
+        {
+          "description": "Connection to the NuGet package registry",
+          "domain": "api.nuget.org",
+          "port": 443
+        },
+        {
+          "description": "Connection to .NET toolchain downloads",
+          "domain": "builds.dotnet.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Google's Maven repository",
+          "domain": "maven.google.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Google downloads (Android SDK)",
+          "domain": "dl.google.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Docker package downloads",
+          "domain": "download.docker.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Docker image layer downloads",
+          "domain": "production.cloudfront.docker.com",
           "port": 443
         }
       ],
@@ -248,17 +310,250 @@
         {
           "as_number": 8075,
           "description": "Connection to Microsoft (https) (ASN: 8075, Country: US, Owner: MICROSOFT-CORP-MSN-AS-BLOCK)",
-          "port": 443
+          "port": 443,
+          "unresolved_only": true
         },
         {
           "as_number": 8075,
           "description": "Connection to Microsoft (23456) (ASN: 8075, Country: US, Owner: MICROSOFT-CORP-MSN-AS-BLOCK)",
-          "port": 23456
+          "port": 23456,
+          "unresolved_only": true
         },
         {
-          "description": "Connection to Microsoft Edge services",
-          "domain": "*.t-msedge.net",
+          "description": "Connection to GitHub Actions results storage",
+          "domains": [
+            "productionresultssa0.blob.core.windows.net",
+            "productionresultssa1.blob.core.windows.net",
+            "productionresultssa2.blob.core.windows.net",
+            "productionresultssa3.blob.core.windows.net",
+            "productionresultssa4.blob.core.windows.net",
+            "productionresultssa5.blob.core.windows.net",
+            "productionresultssa6.blob.core.windows.net",
+            "productionresultssa7.blob.core.windows.net",
+            "productionresultssa8.blob.core.windows.net",
+            "productionresultssa9.blob.core.windows.net",
+            "productionresultssa10.blob.core.windows.net",
+            "productionresultssa11.blob.core.windows.net",
+            "productionresultssa12.blob.core.windows.net",
+            "productionresultssa13.blob.core.windows.net",
+            "productionresultssa14.blob.core.windows.net",
+            "productionresultssa15.blob.core.windows.net",
+            "productionresultssa16.blob.core.windows.net",
+            "productionresultssa17.blob.core.windows.net",
+            "productionresultssa18.blob.core.windows.net",
+            "productionresultssa19.blob.core.windows.net",
+            "productionresultssa20.blob.core.windows.net",
+            "productionresultssa21.blob.core.windows.net",
+            "productionresultssa23.blob.core.windows.net",
+            "productionresultssa24.blob.core.windows.net",
+            "productionresultssa25.blob.core.windows.net",
+            "productionresultssa26.blob.core.windows.net",
+            "productionresultssa27.blob.core.windows.net",
+            "productionresultssa28.blob.core.windows.net",
+            "productionresultssa29.blob.core.windows.net",
+            "productionresultssa30.blob.core.windows.net",
+            "productionresultssa31.blob.core.windows.net",
+            "productionresultssa32.blob.core.windows.net",
+            "productionresultssa33.blob.core.windows.net",
+            "productionresultssa34.blob.core.windows.net",
+            "productionresultssa35.blob.core.windows.net",
+            "productionresultssa36.blob.core.windows.net",
+            "productionresultssa37.blob.core.windows.net",
+            "productionresultssa38.blob.core.windows.net",
+            "productionresultssa39.blob.core.windows.net",
+            "productionresultssa40.blob.core.windows.net",
+            "productionresultssa41.blob.core.windows.net",
+            "productionresultssa42.blob.core.windows.net",
+            "productionresultssa43.blob.core.windows.net",
+            "productionresultssa44.blob.core.windows.net",
+            "productionresultssa45.blob.core.windows.net",
+            "productionresultssa46.blob.core.windows.net",
+            "productionresultssa47.blob.core.windows.net",
+            "productionresultssa48.blob.core.windows.net",
+            "productionresultssa49.blob.core.windows.net",
+            "productionresultssa50.blob.core.windows.net",
+            "productionresultssa51.blob.core.windows.net",
+            "productionresultssa52.blob.core.windows.net",
+            "productionresultssa53.blob.core.windows.net",
+            "productionresultssa54.blob.core.windows.net",
+            "productionresultssa55.blob.core.windows.net",
+            "productionresultssa56.blob.core.windows.net",
+            "productionresultssa57.blob.core.windows.net",
+            "productionresultssa58.blob.core.windows.net",
+            "productionresultssa59.blob.core.windows.net",
+            "productionresultssa60.blob.core.windows.net",
+            "productionresultssa61.blob.core.windows.net",
+            "productionresultssa62.blob.core.windows.net",
+            "productionresultssa63.blob.core.windows.net",
+            "productionresultssa64.blob.core.windows.net",
+            "productionresultssa65.blob.core.windows.net",
+            "productionresultssa66.blob.core.windows.net",
+            "productionresultssa67.blob.core.windows.net",
+            "productionresultssa68.blob.core.windows.net",
+            "productionresultssa69.blob.core.windows.net",
+            "productionresultssa70.blob.core.windows.net",
+            "productionresultssa71.blob.core.windows.net",
+            "productionresultssa72.blob.core.windows.net",
+            "productionresultssa73.blob.core.windows.net",
+            "productionresultssa74.blob.core.windows.net",
+            "productionresultssa75.blob.core.windows.net",
+            "productionresultssa76.blob.core.windows.net",
+            "productionresultssa77.blob.core.windows.net",
+            "productionresultssa78.blob.core.windows.net",
+            "productionresultssa79.blob.core.windows.net",
+            "productionresultssa80.blob.core.windows.net",
+            "productionresultssa81.blob.core.windows.net",
+            "productionresultssa82.blob.core.windows.net",
+            "productionresultssa83.blob.core.windows.net",
+            "productionresultssa84.blob.core.windows.net",
+            "productionresultssa85.blob.core.windows.net",
+            "productionresultssa86.blob.core.windows.net",
+            "productionresultssa87.blob.core.windows.net",
+            "productionresultssa88.blob.core.windows.net",
+            "productionresultssa89.blob.core.windows.net",
+            "productionresultssa90.blob.core.windows.net",
+            "productionresultssa91.blob.core.windows.net",
+            "productionresultssa92.blob.core.windows.net",
+            "productionresultssa93.blob.core.windows.net",
+            "productionresultssa94.blob.core.windows.net",
+            "productionresultssa95.blob.core.windows.net",
+            "productionresultssa96.blob.core.windows.net",
+            "productionresultssa97.blob.core.windows.net",
+            "productionresultssa98.blob.core.windows.net",
+            "productionresultssa99.blob.core.windows.net",
+            "productionresultssa100.blob.core.windows.net",
+            "productionresultssa101.blob.core.windows.net",
+            "productionresultssa102.blob.core.windows.net",
+            "productionresultssa103.blob.core.windows.net",
+            "productionresultssa104.blob.core.windows.net",
+            "productionresultssa105.blob.core.windows.net",
+            "productionresultssa106.blob.core.windows.net",
+            "productionresultssa107.blob.core.windows.net",
+            "productionresultssa108.blob.core.windows.net",
+            "productionresultssa109.blob.core.windows.net",
+            "productionresultssa110.blob.core.windows.net",
+            "productionresultssa111.blob.core.windows.net",
+            "productionresultssa112.blob.core.windows.net",
+            "productionresultssa113.blob.core.windows.net",
+            "productionresultssa114.blob.core.windows.net",
+            "productionresultssa115.blob.core.windows.net",
+            "productionresultssa116.blob.core.windows.net",
+            "productionresultssa117.blob.core.windows.net",
+            "productionresultssa118.blob.core.windows.net",
+            "productionresultssa119.blob.core.windows.net",
+            "productionresultssa120.blob.core.windows.net",
+            "productionresultssa121.blob.core.windows.net",
+            "productionresultssa122.blob.core.windows.net",
+            "productionresultssa123.blob.core.windows.net",
+            "productionresultssa124.blob.core.windows.net",
+            "productionresultssa125.blob.core.windows.net",
+            "productionresultssa126.blob.core.windows.net",
+            "productionresultssa127.blob.core.windows.net",
+            "productionresultssa128.blob.core.windows.net",
+            "productionresultssa129.blob.core.windows.net",
+            "productionresultssa130.blob.core.windows.net",
+            "productionresultssa131.blob.core.windows.net",
+            "productionresultssa132.blob.core.windows.net",
+            "productionresultssa133.blob.core.windows.net",
+            "productionresultssa134.blob.core.windows.net",
+            "productionresultssa135.blob.core.windows.net",
+            "productionresultssa136.blob.core.windows.net",
+            "productionresultssa137.blob.core.windows.net",
+            "productionresultssa138.blob.core.windows.net",
+            "productionresultssa139.blob.core.windows.net",
+            "productionresultssa140.blob.core.windows.net",
+            "productionresultssa141.blob.core.windows.net",
+            "productionresultssa142.blob.core.windows.net",
+            "productionresultssa143.blob.core.windows.net",
+            "productionresultssa144.blob.core.windows.net",
+            "productionresultssa145.blob.core.windows.net",
+            "productionresultssa146.blob.core.windows.net",
+            "productionresultssa147.blob.core.windows.net",
+            "productionresultssa148.blob.core.windows.net",
+            "productionresultssa149.blob.core.windows.net",
+            "productionresultssa150.blob.core.windows.net",
+            "productionresultssa151.blob.core.windows.net",
+            "productionresultssa152.blob.core.windows.net",
+            "productionresultssa153.blob.core.windows.net",
+            "productionresultssa154.blob.core.windows.net",
+            "productionresultssa155.blob.core.windows.net",
+            "productionresultssa156.blob.core.windows.net",
+            "productionresultssa157.blob.core.windows.net",
+            "productionresultssa158.blob.core.windows.net",
+            "productionresultssa159.blob.core.windows.net",
+            "productionresultssa160.blob.core.windows.net",
+            "productionresultssa161.blob.core.windows.net",
+            "productionresultssa162.blob.core.windows.net",
+            "productionresultssa163.blob.core.windows.net",
+            "productionresultssa164.blob.core.windows.net",
+            "productionresultssa165.blob.core.windows.net",
+            "productionresultssa166.blob.core.windows.net",
+            "productionresultssa167.blob.core.windows.net",
+            "productionresultssa168.blob.core.windows.net",
+            "productionresultssa169.blob.core.windows.net",
+            "productionresultssa170.blob.core.windows.net",
+            "productionresultssa171.blob.core.windows.net",
+            "productionresultssa172.blob.core.windows.net",
+            "productionresultssa173.blob.core.windows.net",
+            "productionresultssa174.blob.core.windows.net",
+            "productionresultssa175.blob.core.windows.net",
+            "productionresultssa176.blob.core.windows.net",
+            "productionresultssa177.blob.core.windows.net",
+            "productionresultssa178.blob.core.windows.net",
+            "productionresultssa179.blob.core.windows.net",
+            "productionresultssa180.blob.core.windows.net",
+            "productionresultssa181.blob.core.windows.net",
+            "productionresultssa182.blob.core.windows.net",
+            "productionresultssa183.blob.core.windows.net",
+            "productionresultssa184.blob.core.windows.net",
+            "productionresultssa185.blob.core.windows.net",
+            "productionresultssa186.blob.core.windows.net",
+            "productionresultssa187.blob.core.windows.net",
+            "productionresultssa188.blob.core.windows.net",
+            "productionresultssa189.blob.core.windows.net",
+            "productionresultssa190.blob.core.windows.net",
+            "productionresultssa191.blob.core.windows.net",
+            "productionresultssa192.blob.core.windows.net",
+            "productionresultssa193.blob.core.windows.net",
+            "productionresultssa194.blob.core.windows.net",
+            "productionresultssa195.blob.core.windows.net",
+            "productionresultssa196.blob.core.windows.net",
+            "productionresultssa197.blob.core.windows.net",
+            "productionresultssa198.blob.core.windows.net",
+            "productionresultssa199.blob.core.windows.net"
+          ],
           "port": 443
+        },
+        {
+          "description": "Connection to the GitHub-hosted runner service",
+          "domain": "hosted-compute-*.githubapp.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to the GitHub-hosted runner service",
+          "domain": "glb-p4a577-public-internal.githubapp.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to the GitHub-hosted runner service",
+          "domain": "glb-2a3c35-public-internal.githubapp.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to GitHub release downloads",
+          "domain": "release-assets.githubusercontent.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to GitHub package downloads",
+          "domain": "pkg-containers.githubusercontent.com",
+          "port": 443
+        },
+        {
+          "as_number": 36459,
+          "description": "Connection to GitHub (https) (ASN: 36459, Country: US, Owner: GITHUB)",
+          "port": 443,
+          "unresolved_only": true
         }
       ],
       "extends": [
@@ -321,17 +616,20 @@
         {
           "as_number": 714,
           "description": "Connection to Apple Engineering services (https) (ASN: 714, Country: US, Owner: APPLE-ENGINEERING)",
-          "port": 443
+          "port": 443,
+          "unresolved_only": true
         },
         {
           "as_number": 714,
           "description": "Connection to Apple push services (ASN: 714, Country: US, Owner: APPLE-ENGINEERING)",
-          "port": 5223
+          "port": 5223,
+          "unresolved_only": true
         },
         {
           "as_number": 6185,
           "description": "Connection to Apple Austin services (https) (ASN: 6185, Country: US, Owner: APPLE-AUSTIN)",
-          "port": 443
+          "port": 443,
+          "unresolved_only": true
         },
         {
           "description": "Connection to GitHub",
@@ -342,6 +640,161 @@
           "description": "Connection to Apple timestamp service",
           "domain": "timestamp.apple.com",
           "port": 80
+        },
+        {
+          "description": "Connection to Homebrew (https)",
+          "domain": "formulae.brew.sh",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple services (https)",
+          "domain": "api.apple-cloudkit.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple content (https)",
+          "domain": "apps.mzstatic.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple content (https)",
+          "domain": "assets-mercury.mzstatic.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple content (https)",
+          "domain": "images-mercury.mzstatic.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple content (https)",
+          "domain": "is1-ssl.mzstatic.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple content (https)",
+          "domain": "is2-ssl.mzstatic.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple content (https)",
+          "domain": "is3-ssl.mzstatic.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple content (https)",
+          "domain": "is4-ssl.mzstatic.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple content (https)",
+          "domain": "is5-ssl.mzstatic.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple content (https)",
+          "domain": "s.mzstatic.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple services via Akamai DNS",
+          "domain": "background-weighted.ls4-apple.com.akadns.net",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple services via Akamai DNS",
+          "domain": "help.origin-apple.com.akadns.net",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple software updates via Akamai DNS",
+          "domain": "mesu-cdn.origin-apple.com.akadns.net",
+          "port": 443
+        },
+        {
+          "description": "Connection to Swift project services",
+          "domain": "bugs.swift.org",
+          "port": 443
+        },
+        {
+          "description": "Connection to Swift project services",
+          "domain": "ci-external.swift.org",
+          "port": 443
+        },
+        {
+          "description": "Connection to iCloud services",
+          "domain": "calendars.icloud.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to iCloud services",
+          "domain": "gateway.icloud.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to iCloud services",
+          "domain": "mask-api.icloud.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to iCloud services",
+          "domain": "mask.icloud.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to iCloud services",
+          "domain": "metrics.icloud.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to iCloud services",
+          "domain": "setup.icloud.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple Safe Browsing",
+          "domain": "proxy.safebrowsing.apple",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple Safe Browsing",
+          "domain": "token.safebrowsing.apple",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple CDN",
+          "domain": "publicassets.cdn-apple.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple software updates",
+          "domain": "updates.cdn-apple.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple software updates",
+          "domain": "updates-http.cdn-apple.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple relay service",
+          "domain": "apple-relay.fastly-edge.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple relay service",
+          "domain": "ohttp-relay1.fastly-edge.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple services via Fastly",
+          "domain": "h3.apis.apple.map.fastly.net",
+          "port": 443
+        },
+        {
+          "description": "Connection to Apple edge services",
+          "domain": "dc4-001-edge.digitalhub.com",
+          "port": 443
         }
       ],
       "extends": [
@@ -372,8 +825,46 @@
           "port": 443
         },
         {
-          "description": "Connection to Microsoft Azure cloud mirror",
-          "domain": "cloud-mirror-lb.*.cloudapp.azure.com",
+          "description": "Connection to the Ubuntu Azure mirror",
+          "domains": [
+            "cloud-mirror-lb.australiacentral.cloudapp.azure.com",
+            "cloud-mirror-lb.australiaeast.cloudapp.azure.com",
+            "cloud-mirror-lb.australiasoutheast.cloudapp.azure.com",
+            "cloud-mirror-lb.brazilsouth.cloudapp.azure.com",
+            "cloud-mirror-lb.canadacentral.cloudapp.azure.com",
+            "cloud-mirror-lb.canadaeast.cloudapp.azure.com",
+            "cloud-mirror-lb.centralindia.cloudapp.azure.com",
+            "cloud-mirror-lb.centralus.cloudapp.azure.com",
+            "cloud-mirror-lb.eastasia.cloudapp.azure.com",
+            "cloud-mirror-lb.eastus.cloudapp.azure.com",
+            "cloud-mirror-lb.eastus2.cloudapp.azure.com",
+            "cloud-mirror-lb.francecentral.cloudapp.azure.com",
+            "cloud-mirror-lb.germanywestcentral.cloudapp.azure.com",
+            "cloud-mirror-lb.japaneast.cloudapp.azure.com",
+            "cloud-mirror-lb.japanwest.cloudapp.azure.com",
+            "cloud-mirror-lb.koreacentral.cloudapp.azure.com",
+            "cloud-mirror-lb.koreasouth.cloudapp.azure.com",
+            "cloud-mirror-lb.northcentralus.cloudapp.azure.com",
+            "cloud-mirror-lb.northeurope.cloudapp.azure.com",
+            "cloud-mirror-lb.norwayeast.cloudapp.azure.com",
+            "cloud-mirror-lb.polandcentral.cloudapp.azure.com",
+            "cloud-mirror-lb.qatarcentral.cloudapp.azure.com",
+            "cloud-mirror-lb.southafricanorth.cloudapp.azure.com",
+            "cloud-mirror-lb.southcentralus.cloudapp.azure.com",
+            "cloud-mirror-lb.southeastasia.cloudapp.azure.com",
+            "cloud-mirror-lb.southindia.cloudapp.azure.com",
+            "cloud-mirror-lb.swedencentral.cloudapp.azure.com",
+            "cloud-mirror-lb.switzerlandnorth.cloudapp.azure.com",
+            "cloud-mirror-lb.uaenorth.cloudapp.azure.com",
+            "cloud-mirror-lb.uksouth.cloudapp.azure.com",
+            "cloud-mirror-lb.ukwest.cloudapp.azure.com",
+            "cloud-mirror-lb.westcentralus.cloudapp.azure.com",
+            "cloud-mirror-lb.westeurope.cloudapp.azure.com",
+            "cloud-mirror-lb.westindia.cloudapp.azure.com",
+            "cloud-mirror-lb.westus.cloudapp.azure.com",
+            "cloud-mirror-lb.westus2.cloudapp.azure.com",
+            "cloud-mirror-lb.westus3.cloudapp.azure.com"
+          ],
           "port": 80
         },
         {
@@ -394,7 +885,8 @@
         {
           "as_number": 41231,
           "description": "Connection to Canonical services (https) (ASN: 41231, Country: GB, Owner: CANONICAL-AS)",
-          "port": 443
+          "port": 443,
+          "unresolved_only": true
         },
         {
           "description": "Connection to Ubuntu ports",
@@ -410,7 +902,8 @@
           "as_number": 41231,
           "description": "Connection to Canonical services (http) (ASN: 41231, Country: GB, Owner: CANONICAL-AS)",
           "port": 80,
-          "process": "edamame_posture"
+          "process": "edamame_posture",
+          "unresolved_only": true
         },
         {
           "description": "Connection to Canonical mirrors",
@@ -431,22 +924,14 @@
           "process": "_apt"
         },
         {
-          "description": "Connection to Microsoft Edge services for package updates",
-          "domain": "*.t-msedge.net",
-          "port": 443,
-          "process": "_apt"
+          "description": "Connection to Docker signature metadata",
+          "domain": "tuf-repo-cdn.sigstore.dev",
+          "port": 443
         },
         {
-          "description": "Connection to Microsoft Edge services for DNS resolution",
-          "domain": "*.t-msedge.net",
-          "port": 443,
-          "process": "systemd-resolve"
-        },
-        {
-          "description": "Connection to Microsoft Edge services for network operations",
-          "domain": "*.t-msedge.net",
-          "port": 443,
-          "process": "systemd-network"
+          "description": "Connection to Azure storage accounts whose names start with umsa (seen on the hosted Ubuntu runners)",
+          "domain": "umsa*.blob.core.windows.net",
+          "port": 443
         }
       ],
       "extends": [
@@ -455,7 +940,198 @@
       "name": "github_ubuntu"
     },
     {
-      "endpoints": [],
+      "endpoints": [
+        {
+          "description": "Connection to Windows Update",
+          "domain": "fe2cr.update.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Update",
+          "domain": "tas02.sls.update.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Update",
+          "domain": "fs.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Delivery Optimization",
+          "domain": "*.prod.do.dsp.mp.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Update",
+          "domain": "fe3cr.delivery.mp.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Update",
+          "domain": "tas01.cwsapp.update.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Update",
+          "domain": "tas02.cws.update.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Update",
+          "domain": "tas02.cwsapp.update.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Update",
+          "domain": "tsfe.trafficshaping.dsp.mp.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Update",
+          "domain": "tsfecr.trafficshaping.dsp.mp.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft Store catalog",
+          "domain": "displaycatalog.mp.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft Store catalog",
+          "domain": "displaycatalog-caching.bigcatalog-frontdoor-prod.commerce.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft Store catalog",
+          "domain": "storecatalogrevocation.storequality.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows notifications",
+          "domain": "client.wns.windows.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft Defender cloud protection",
+          "domain": "wdcp.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows diagnostics",
+          "domain": "v10.events.data.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows diagnostics",
+          "domain": "self.events.data.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows error reporting",
+          "domain": "watson.events.data.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft Edge configuration",
+          "domain": "config.edge.skype.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft Edge services",
+          "domain": "edge.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft Edge updates",
+          "domain": "msedge.api.cdp.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows content delivery",
+          "domain": "fd.api.iris.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows content delivery",
+          "domain": "arc.msn.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft account services",
+          "domain": "g.live.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows settings",
+          "domain": "settings-win.data.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows diagnostics",
+          "domain": "mobile.events.data.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Visual Studio diagnostics",
+          "domain": "telemetry.visualstudio.microsoft.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft configuration service",
+          "domain": "ecs.office.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft account sign-in",
+          "domain": "login.live.com",
+          "port": 443
+        },
+        {
+          "description": "Connection to Microsoft links (PowerShell)",
+          "domain": "aka.ms",
+          "port": 443
+        },
+        {
+          "description": "Connection to Windows Update (http)",
+          "domain": "download.windowsupdate.com",
+          "port": 80
+        },
+        {
+          "description": "Connection to Windows Update (http)",
+          "domain": "au.download.windowsupdate.com",
+          "port": 80
+        },
+        {
+          "description": "Connection to Microsoft certificate revocation (http)",
+          "domain": "crl.microsoft.com",
+          "port": 80
+        },
+        {
+          "description": "Connection to Microsoft certificate status (http)",
+          "domain": "oneocsp.microsoft.com",
+          "port": 80
+        },
+        {
+          "description": "Connection to Microsoft certificate revocation (http)",
+          "domain": "www.microsoft.com",
+          "port": 80
+        },
+        {
+          "description": "Connection to DigiCert certificate status (http)",
+          "domain": "ocsp.digicert.com",
+          "port": 80
+        },
+        {
+          "description": "Connection to Google certificate revocation (http)",
+          "domain": "c.pki.goog",
+          "port": 80
+        },
+        {
+          "description": "Connection to Amazon certificate status (http)",
+          "domain": "ocsp.r2m01.amazontrust.com",
+          "port": 80
+        }
+      ],
       "extends": [
         "github"
       ],

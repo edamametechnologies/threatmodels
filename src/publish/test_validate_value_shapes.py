@@ -9,14 +9,18 @@ validator each refused form and each accepted form, and run the real
 command on a copy of the published file with a refused shape. The last two
 classes run the same command on refused values of the WiX Burn layout keys,
 and on a copy of the agent visibility params whose transcript store asks
-the tampering check to alert before that check may.
+the tampering check to alert before that check may. The whitelist classes
+run it on copies of the named whitelists with one refused or accepted
+entry, and read what each domain pattern admits.
 
 Run: python3 src/publish/test_validate_value_shapes.py (CI: test_validate.yml).
 """
 import hashlib
 import importlib.util
+import ipaddress
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,6 +30,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "src" / "publish" / "validate-models.py"
 PARAMS = ROOT / "cve-detection-params-db.json"
 VISIBILITY = ROOT / "agent-visibility-params-db.json"
+WHITELISTS = ROOT / "whitelists-db.json"
 
 spec = importlib.util.spec_from_file_location("validate_models", VALIDATOR)
 validate_models = importlib.util.module_from_spec(spec)
@@ -759,6 +764,830 @@ class EvaluatorCheckoutRootMarkers(unittest.TestCase):
                 result = run_validator(resigned_copy(directory, mutate))
                 self.assertNotEqual(result.returncode, 0, name)
                 self.assertIn(key, result.stdout, name)
+
+
+class OwnershipListEntries(unittest.TestCase):
+    """The two lists the whitelist learner reads as host ownership facts:
+    `shared_hosting_public_suffixes` and
+    `destination_history.registrable_domain_second_level_labels`. The
+    learner reads them as guards and reads the policy as unread when one
+    entry is not a lower-case host name or label, so both lists are strict:
+    one bad entry refuses the file."""
+
+    def test_the_published_lists_are_host_names_and_labels(self):
+        data = json.loads(PARAMS.read_text())
+        host = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+"
+        suffixes = data["shared_hosting_public_suffixes"]
+        self.assertTrue(suffixes)
+        for entry in suffixes:
+            self.assertRegex(entry, "^" + host + "$")
+        for entry in ("app.github.dev", "azurecr.io", "devtunnels.ms", "dfs.core.windows.net",
+                      "file.core.windows.net", "queue.core.windows.net", "servicebus.windows.net",
+                      "table.core.windows.net", "vault.azure.net"):
+            self.assertIn(entry, suffixes)
+        for label in data["destination_history"]["registrable_domain_second_level_labels"]:
+            self.assertRegex(label, "^[a-z]+$")
+
+    def test_a_refused_suffix_entry_fails(self):
+        def suffixes(value):
+            def mutate(data):
+                data["shared_hosting_public_suffixes"] = value
+            return mutate
+
+        published = json.loads(PARAMS.read_text())["shared_hosting_public_suffixes"]
+        cases = {
+            "an empty list": suffixes([]),
+            "a wildcard": suffixes(published + ["*.queue.core.windows.net"]),
+            "an empty label": suffixes(published + ["queue..core.windows.net"]),
+            "a leading dot": suffixes(published + [".queue.core.windows.net"]),
+            "an uppercase letter": suffixes(published + ["Queue.core.windows.net"]),
+            "surrounding whitespace": suffixes(published + ["queue.core.windows.net "]),
+            "a path": suffixes(published + ["example.net/x"]),
+            "a port": suffixes(published + ["example.net:443"]),
+            "one label": suffixes(published + ["net"]),
+            "not a string": suffixes(published + [1]),
+            "a duplicate": suffixes(published + [published[0]]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("shared_hosting_public_suffixes", result.stdout, name)
+
+    def test_a_refused_second_level_label_fails(self):
+        def labels(value):
+            def mutate(data):
+                data["destination_history"]["registrable_domain_second_level_labels"] = value
+            return mutate
+
+        published = json.loads(PARAMS.read_text())["destination_history"]["registrable_domain_second_level_labels"]
+        cases = {
+            "an empty list": labels([]),
+            "two labels": labels(published + ["co.uk"]),
+            "an uppercase label": labels(published + ["CO"]),
+            "an empty label": labels(published + [""]),
+            "surrounding whitespace": labels(published + [" ne"]),
+            "a wildcard": labels(published + ["*"]),
+            "a hyphen": labels(published + ["n-e"]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("registrable_domain_second_level_labels", result.stdout, name)
+
+
+def resigned_whitelists_copy(directory, mutate, with_params=True):
+    """A re-signed copy of the whitelists, with the published
+    cve-detection params beside it (the validator reads the shared hosting
+    suffixes there)."""
+    data = json.loads(WHITELISTS.read_text())
+    mutate(data)
+    copy = dict(data)
+    copy["signature"] = ""
+    data["signature"] = hashlib.sha256(json.dumps(copy, sort_keys=True).encode()).hexdigest()
+    path = pathlib.Path(directory) / "whitelists-db.json"
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True))
+    if with_params:
+        (pathlib.Path(directory) / PARAMS.name).write_text(PARAMS.read_text())
+    return path
+
+
+class WhitelistEndpoints(unittest.TestCase):
+    """The named whitelists, through the validator command: an entry that
+    names no destination admits every destination on its port (only UDP on
+    port 123 may); an entry that names a network owner and no name or address
+    applies only to destinations without a name; that restriction on an entry
+    that names a destination is a contradiction; an AS number is an integer
+    clients can read (JSON true is a Python int, AS 0 is reserved); a blank
+    owner name names no owner. Nothing opens a list to more than one owner: no
+    domain pattern whose names change owner (WhitelistDomainPatterns), no
+    network wider than an IPv4 /8 or an IPv6 /16, no IPv6 network that admits
+    more than an IPv4 /8 of the addresses a translation or tunnelling range
+    carries (WhitelistNetworks), no entry keyed on a country alone. Two known
+    wide patterns hold, each in its own list only. A list name is used once:
+    clients keep the last list of a name."""
+
+    @staticmethod
+    def with_entry(entry, list_name="builder"):
+        def mutate(data):
+            target = next(w for w in data["whitelists"] if w["name"] == list_name)
+            target["endpoints"].append(entry)
+        return mutate
+
+    def run_with_entry(self, entry, list_name="builder"):
+        with tempfile.TemporaryDirectory() as directory:
+            return run_validator(resigned_whitelists_copy(directory, self.with_entry(entry, list_name)))
+
+    def test_the_published_file_validates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_whitelists_copy(directory, lambda data: None))
+            self.assertEqual(result.returncode, 0, result.stdout[-2000:])
+
+    def test_accepted_entries(self):
+        cases = {
+            "NTP over UDP": {"port": 123, "protocol": "udp"},
+            "an owner on one network": {"as_number": 8075, "ip": "20.0.0.0/8", "port": 443},
+            "an owner without a name, flagged": {"as_number": 8075, "port": 443, "unresolved_only": True},
+            "an owner with its country": {"as_number": 8075, "as_country": "US", "port": 443, "unresolved_only": True},
+            "an owner name with its country": {"as_owner": "MICROSOFT-CORP-MSN-AS-BLOCK", "as_country": "US", "port": 443, "unresolved_only": True},
+            "an address in a country": {"ip": "20.0.0.0/8", "as_country": "US", "port": 443},
+            "a list of names": {"domains": ["a.example.net", "b.example.net"], "port": 443},
+            "a name with the flag unset": {"domain": "example.net", "port": 443, "unresolved_only": None},
+            "an IPv4 /8": {"ip": "10.0.0.0/8", "port": 443},
+            "an IPv6 /16": {"ip": "2a00::/16", "port": 443},
+            "an IPv4 /8 behind the NAT64 well-known prefix": {"ip": "64:ff9b::1400:0/104", "port": 443},
+            "an IPv4 /8 behind the NAT64 local-use prefix": {"ip": "64:ff9b:1::1400:0/104", "port": 443},
+            "an IPv4 /8 behind 6to4": {"ip": "2002:1400::/24", "port": 443},
+            "a Teredo client /8": {"ip": "2001:0:1400::eb00:0/104", "port": 443},
+            # Clients never match an IPv4 session against an IPv6 network.
+            "the IPv4-compatible network": {"ip": "::/64", "port": 443},
+            "a family span that completes no shared suffix": {"domain": "foo.x<chars>.windows.net", "port": 443},
+            "a wildcard over a two-label domain": {"domain": "*.example.com", "port": 443},
+            "a wildcard over a service's own name under a shared suffix": {"domain": "*.service.blob.core.windows.net", "port": 443},
+            "a wildcard left of one owner's label": {"domain": "*cdn.example.com", "port": 443},
+            "a wildcard right of a prefix, left of one owner's label": {"domain": "foo*.example.com", "port": 443},
+            "a partial-label wildcard in a list": {"domains": ["a.example.net", "node-*.example.net", "*-api.example.net"], "port": 443},
+            "a family span below one owner": {"domain": "node-<chars>.example.com", "port": 443},
+        }
+        for name, entry in cases.items():
+            with self.subTest(case=name):
+                result = self.run_with_entry(entry)
+                self.assertEqual(result.returncode, 0, f"{name}: {result.stdout[-1000:]}")
+
+    def test_the_known_wide_patterns_hold_only_in_their_own_list(self):
+        known = {
+            "builder": {"domain": "*.amazonaws.com", "port": 443},
+            "github_ubuntu": {"domain": "umsa*.blob.core.windows.net", "port": 443},
+        }
+        reasons = {
+            "builder": "shared hosting suffix 'amazonaws.com'",
+            "github_ubuntu": "in the label left of the shared hosting suffix 'blob.core.windows.net'",
+        }
+        lists = ("edamame", "builder", "github", "github_macos", "github_ubuntu", "github_windows")
+        for owner, entry in known.items():
+            for list_name in lists:
+                with self.subTest(pattern=entry["domain"], list=list_name):
+                    result = self.run_with_entry(entry, list_name)
+                    if list_name == owner:
+                        self.assertEqual(result.returncode, 0, result.stdout[-1000:])
+                    else:
+                        self.assertNotEqual(result.returncode, 0, list_name)
+                        self.assertIn(reasons[owner], result.stdout, list_name)
+        # Another pattern over the same suffix is not the known wide entry.
+        result = self.run_with_entry({"domain": "*.*.amazonaws.com", "port": 443}, "builder")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("shared hosting suffix 'amazonaws.com'", result.stdout)
+
+    def test_the_whitelists_need_the_published_suffixes_beside_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_whitelists_copy(directory, lambda data: None, with_params=False))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("shared_hosting_public_suffixes", result.stdout)
+
+    def test_refused_entries_name_their_reason(self):
+        cases = {
+            "a port alone": ({"port": 443}, "names no destination"),
+            "NTP over TCP": ({"port": 123, "protocol": "TCP"}, "names no destination"),
+            "NTP on any protocol": ({"port": 123}, "names no destination"),
+            "a port and a process": ({"port": 443, "process": "curl"}, "names no destination"),
+            "every IPv4 address": ({"ip": "0.0.0.0/0", "port": 443}, "shorter than /8"),
+            "half of the IPv4 addresses": ({"ip": "0.0.0.0/1", "port": 443}, "shorter than /8"),
+            "an IPv4 /7": ({"ip": "20.0.0.0/7", "port": 443}, "shorter than /8"),
+            "an IPv6 /15": ({"ip": "2000::/15", "port": 443}, "shorter than /16"),
+            "the NAT64 well-known prefix": ({"ip": "64:ff9b::/96", "port": 443}, "overlaps the NAT64 well-known prefix 64:ff9b::/96"),
+            "a NAT64 /103": ({"ip": "64:ff9b::1400:0/103", "port": 443}, "shorter than /104"),
+            "the NAT64 local-use prefix": ({"ip": "64:ff9b:1::/48", "port": 443}, "overlaps the NAT64 local-use prefix 64:ff9b:1::/48"),
+            "a NAT64 local-use /103": ({"ip": "64:ff9b:1::1400:0/103", "port": 443}, "shorter than /104"),
+            # The operator's own prefix: it fixes none of the address in the /56, /64 and /96 layouts.
+            "a NAT64 local-use operator /64": ({"ip": "64:ff9b:1:ab::/64", "port": 443}, "shorter than /104"),
+            "the 6to4 range": ({"ip": "2002::/16", "port": 443}, "overlaps the 6to4 range 2002::/16"),
+            "a 6to4 /23": ({"ip": "2002:1400::/23", "port": 443}, "shorter than /24"),
+            "the Teredo range": ({"ip": "2001::/32", "port": 443}, "overlaps the Teredo range 2001::/32"),
+            "a Teredo /103": ({"ip": "2001:0:1400::eb00:0/103", "port": 443}, "shorter than /104"),
+            "a Teredo server /8": ({"ip": "2001:0:1400::/40", "port": 443}, "shorter than /104"),
+            "an IPv6 /16 that holds the Teredo range": ({"ip": "2001::/16", "port": 443}, "overlaps the Teredo range 2001::/32"),
+            "an owner on every IPv4 address": ({"as_number": 8075, "ip": "0.0.0.0/0", "port": 443}, "shorter than /8"),
+            "an owner on every IPv4 address, flagged": ({"as_number": 8075, "ip": "0.0.0.0/0", "port": 443, "unresolved_only": True}, "shorter than /8"),
+            "an owner on every IPv6 address": ({"as_number": 8075, "ip": "::/0", "port": 443}, "shorter than /16"),
+            "a country alone": ({"as_country": "US", "port": 443, "unresolved_only": True}, "'as_country'"),
+            "AS number 0": ({"as_number": 0, "port": 443, "unresolved_only": True}, "as_number"),
+            "an empty owner name": ({"as_owner": "", "port": 443, "unresolved_only": True}, "'as_owner' in"),
+            "an empty owner name with a country": ({"as_owner": "", "as_country": "US", "port": 443, "unresolved_only": True}, "'as_owner' in"),
+            "an empty owner name with an AS number": ({"as_owner": "", "as_number": 8075, "port": 443, "unresolved_only": True}, "'as_owner' in"),
+            "a blank owner name": ({"as_owner": "  ", "port": 443, "unresolved_only": True}, "'as_owner' in"),
+            "every name": ({"domain": "*", "port": 443}, "admits names of every owner"),
+            "every name in a list": ({"domains": ["a.example.net", "*"], "port": 443}, "admits names of every owner"),
+            "stars and dots": ({"domain": "*.*", "port": 443}, "no label but wildcards"),
+            "a dot and a star": ({"domain": ".*", "port": 443}, "empty label"),
+            "a wildcard over a top-level domain": ({"domain": "*.com", "port": 443}, "single label"),
+            "two wildcard labels over a top-level domain": ({"domain": "*.*.com", "port": 443}, "single label"),
+            "a wildcard over a shared hosting suffix": ({"domain": "*.blob.core.windows.net", "port": 443}, "shared hosting suffix 'blob.core.windows.net'"),
+            "a wildcard over a shared hosting suffix, in capitals": ({"domain": "*.CloudFront.NET", "port": 443}, "shared hosting suffix 'cloudfront.net'"),
+            "a wildcard over a shared hosting suffix, in a list": ({"domains": ["a.example.net", "*.github.io"], "port": 443}, "shared hosting suffix 'github.io'"),
+            "a wildcard over a shared hosting suffix, with a trailing dot": ({"domain": "*.blob.core.windows.net.", "port": 443}, "ends in a dot: it matches no host name"),
+            "a name with a trailing dot": ({"domain": "example.net.", "port": 443}, "ends in a dot: it matches no host name"),
+            "a name in Unicode": ({"domain": "*.\u516c\u53f8.cn", "port": 443}, "holds a non-ASCII character: it matches no host name"),
+            "a family span that can complete a shared hosting suffix": ({"domain": "foo.<chars>.windows.net", "port": 443}, "can complete the shared hosting suffix 'database.windows.net'"),
+            "a wildcard over a parent of a shared hosting suffix": ({"domain": "*.core.windows.net", "port": 443}, "a parent of the shared hosting suffix"),
+            "a wildcard over a public suffix": ({"domain": "*.co.uk", "port": 443}, "public suffix 'co.uk'"),
+            "a wildcard over a shared hosting suffix the snapshot alone holds": ({"domain": "*.duckdns.org", "port": 443}, "shared hosting suffix 'duckdns.org'"),
+            "a wildcard over a public suffix the snapshot alone holds": ({"domain": "*.co.id", "port": 443}, "public suffix 'co.id'"),
+            "a name under every top-level domain": ({"domain": "example.*", "port": 443}, "every top-level domain"),
+            "a wildcard inside the first label": ({"domain": "*example.com", "port": 443}, "in the label left of the top-level domain 'com'"),
+            "a wildcard in the registrable label under a shared suffix": ({"domain": "a*.blob.core.windows.net", "port": 443}, "in the label left of the shared hosting suffix 'blob.core.windows.net'"),
+            "an owner without a name": ({"as_owner": "MICROSOFT-CORP-MSN-AS-BLOCK", "port": 443}, "unresolved_only"),
+            "a name with the flag": ({"domain": "example.net", "port": 443, "unresolved_only": True}, "unresolved_only"),
+            "a name with the flag false": ({"domain": "example.net", "port": 443, "unresolved_only": False}, "unresolved_only"),
+            "names with the flag": ({"domains": ["a.example.net"], "port": 443, "unresolved_only": True}, "unresolved_only"),
+            "an AS number that is true": ({"as_number": True, "port": 443, "unresolved_only": True}, "as_number"),
+            "an AS number that is a string": ({"as_number": "8075", "port": 443, "unresolved_only": True}, "as_number"),
+            "an AS number beyond 32 bits": ({"as_number": 4294967296, "port": 443, "unresolved_only": True}, "as_number"),
+            "a port that is true": ({"domain": "example.net", "port": True}, "'port'"),
+            "a name and names": ({"domain": "example.net", "domains": ["a.example.net"], "port": 443}, "'domain' and 'domains'"),
+            "an empty list of names": ({"domains": [], "port": 443}, "'domains'"),
+            "a list of names with an empty one": ({"domains": ["a.example.net", " "], "port": 443}, "'domains'"),
+        }
+        for name, (entry, reason) in cases.items():
+            with self.subTest(case=name):
+                result = self.run_with_entry(entry)
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
+
+    def test_adversarial_cases(self):
+        """Adversarial cases, each written as a submitter would:
+        one entry added to one list of a copy of the published file."""
+        cases = [
+            ("github", {"domain": "*.core.windows.net", "port": 443}, "a parent of the shared hosting suffix 'blob.core.windows.net'"),
+            ("github", {"domain": "*.windows.net", "port": 443}, "a parent of the shared hosting suffix"),
+            # 'googleapis.com' is itself a suffix of the Public Suffix List (round 3).
+            ("github", {"domain": "*.googleapis.com", "port": 443}, "is a wildcard over the shared hosting suffix 'googleapis.com'"),
+            ("github", {"domain": "*.azure.com", "port": 443}, "a parent of the shared hosting suffix 'cloudapp.azure.com'"),
+            ("github", {"domain": "*.web.core.windows.net", "port": 443}, "shared hosting suffix 'web.core.windows.net'"),
+            ("github", {"domain": "*.azurefd.net", "port": 443}, "shared hosting suffix 'azurefd.net'"),
+            ("github", {"domain": "*.t-msedge.net", "port": 443}, "shared hosting suffix 't-msedge.net'"),
+            ("edamame", {"domain": "*.mixpanel.com", "port": 443}, None),
+            ("github", {"domain": "*.trafficmanager.net", "port": 443}, "shared hosting suffix 'trafficmanager.net'"),
+            # 's3.amazonaws.com' is itself a suffix of the Public Suffix List (round 3).
+            ("github", {"domain": "*.s3.amazonaws.com", "port": 443}, "is a wildcard over the shared hosting suffix 's3.amazonaws.com'"),
+            ("github", {"domain": "*.co.uk", "port": 443}, "public suffix 'co.uk'"),
+            ("github", {"domain": "foo*.com", "port": 443}, "in the label left of the top-level domain 'com'"),
+            ("github", {"domain": "api.*example.com", "port": 443}, "in the label left of the top-level domain 'com'"),
+            ("github", {"domain": "*-api.example.com", "port": 443}, None),
+            ("github", {"domain": "*cdn.example.com", "port": 443}, None),
+            ("github", {"domain": "*.local", "port": 5353, "protocol": "UDP"}, "single label"),
+            # The known wide entry: names are compared in lower case.
+            ("builder", {"domain": "*.AMAZONAWS.COM", "port": 443}, None),
+            # Clients match no name with the space; read without it, it is the known wide entry.
+            ("builder", {"domain": " *.amazonaws.com", "port": 443}, None),
+            # Clients match no name with a trailing dot (refused since round 2).
+            ("github", {"domain": "*.amazonaws.com.", "port": 443}, "ends in a dot: it matches no host name"),
+            ("github", {"domain": "*.blob.core.windows.net.", "port": 443}, "ends in a dot: it matches no host name"),
+            # Not a domain pattern: the network rule reads the prefix length only.
+            ("github", {"ip": "::ffff:0:0/96", "port": 443}, None),
+            ("github", {"as_owner": "", "port": 443, "unresolved_only": True}, "'as_owner' in"),
+            ("github", {"as_country": "US", "as_owner": "", "port": 443, "unresolved_only": True}, "'as_owner' in"),
+            ("github", {"domain": "*.blob.core.windows.net", "port": 443}, "shared hosting suffix 'blob.core.windows.net'"),
+            ("github", {"domain": "a*.blob.core.windows.net", "port": 443}, "in the label left of the shared hosting suffix 'blob.core.windows.net'"),
+            ("github", {"domain": "x*.amazonaws.com", "port": 443}, "in the label left of the shared hosting suffix 'amazonaws.com'"),
+            ("github", {"domain": "a*.github.io", "port": 443}, "in the label left of the shared hosting suffix 'github.io'"),
+            ("github", {"domain": "*.*.blob.core.windows.net", "port": 443}, "shared hosting suffix 'blob.core.windows.net'"),
+            ("builder", {"domain": "*.amazonaws.com", "port": 443}, None),
+        ]
+        self.assertEqual(len(cases), 29)
+        for list_name, entry, reason in cases:
+            with self.subTest(list=list_name, entry=entry):
+                result = self.run_with_entry(entry, list_name)
+                if reason is None:
+                    self.assertEqual(result.returncode, 0, result.stdout[-1000:])
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(reason, result.stdout)
+
+    def test_a_list_name_is_used_once(self):
+        def add_list(name, endpoints):
+            def mutate(data):
+                data["whitelists"].append({"name": name, "endpoints": endpoints})
+            return mutate
+        cases = [
+            ("github", [{"domain": "example.net", "port": 443}], "has the name 'github' of an earlier list"),
+            # The second list would not reach the first's known wide entry: its name is refused first.
+            ("builder", [{"domain": "*.amazonaws.com", "port": 443}], "has the name 'builder' of an earlier list"),
+            ("another", [{"domain": "example.net", "port": 443}], None),
+        ]
+        for name, endpoints, reason in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_whitelists_copy(directory, add_list(name, endpoints)))
+                if reason is None:
+                    self.assertEqual(result.returncode, 0, result.stdout[-1000:])
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(reason, result.stdout)
+
+
+class PublicSuffixListSnapshot(unittest.TestCase):
+    """The whitelists are validated with the Public Suffix List snapshot
+    beside the validator; without it, or with a file that is not one, the
+    validation fails instead of reading fewer suffixes."""
+
+    SNAPSHOT = VALIDATOR.parent / "public_suffix_list.dat"
+    # The snapshot's sha256. The loader cannot see rules deleted inside
+    # intact sections; this pin does. A reviewed refresh of the snapshot
+    # updates it in the same commit.
+    SNAPSHOT_SHA256 = "0907e7d7aadac7a58895734e14e75c4691efc622aa5d9393ef12a605e15c5944"
+
+    def run_beside(self, snapshot_text):
+        """The validator, copied into a directory with `snapshot_text` as its
+        snapshot (None: no snapshot), run over the published whitelists."""
+        with tempfile.TemporaryDirectory() as directory:
+            validator = pathlib.Path(directory) / "validate-models.py"
+            shutil.copyfile(VALIDATOR, validator)
+            if snapshot_text is not None:
+                (pathlib.Path(directory) / "public_suffix_list.dat").write_text(snapshot_text, encoding="utf-8")
+            with tempfile.TemporaryDirectory() as data:
+                whitelists = resigned_whitelists_copy(data, lambda data: None)
+                return subprocess.run([sys.executable, str(validator), str(whitelists)],
+                                      cwd=ROOT, capture_output=True, text=True)
+
+    def test_the_snapshot_is_the_published_list(self):
+        text = self.SNAPSHOT.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("// This Source Code Form is subject to the terms of the Mozilla Public\n"
+                                        "// License, v. 2.0."))
+        self.assertIn("\n// VERSION: ", text)
+        psl = validate_models.load_public_suffix_list()
+        self.assertEqual(set(psl), {"icann", "private"})
+        for section in psl.values():
+            self.assertTrue(section["names"])
+        self.assertTrue(psl["icann"]["wildcards"] and psl["private"]["wildcards"])
+
+    def test_the_snapshot_is_the_pinned_file(self):
+        self.assertEqual(hashlib.sha256(self.SNAPSHOT.read_bytes()).hexdigest(), self.SNAPSHOT_SHA256,
+                         "public_suffix_list.dat is not the pinned snapshot: a reviewed refresh of the "
+                         "snapshot updates SNAPSHOT_SHA256 in the same commit")
+
+    def test_a_copy_of_the_snapshot_validates(self):
+        result = self.run_beside(self.SNAPSHOT.read_text(encoding="utf-8"))
+        self.assertEqual(result.returncode, 0, result.stdout[-1000:])
+
+    def test_without_the_snapshot_the_validation_fails(self):
+        result = self.run_beside(None)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("the Public Suffix List snapshot", result.stdout)
+        self.assertIn("cannot be read", result.stdout)
+
+    def test_a_snapshot_without_both_sections_fails(self):
+        text = self.SNAPSHOT.read_text(encoding="utf-8")
+        cases = {
+            "no private section": text[:text.index("// ===BEGIN PRIVATE DOMAINS===")],
+            "an empty file": "",
+            "not the list": "<html>not found</html>\n",
+        }
+        for name, snapshot in cases.items():
+            with self.subTest(case=name):
+                result = self.run_beside(snapshot)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("the Public Suffix List snapshot", result.stdout)
+
+    def test_a_snapshot_with_a_byte_order_mark_fails(self):
+        result = self.run_beside("\ufeff" + self.SNAPSHOT.read_text(encoding="utf-8"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("starts with a byte-order mark", result.stdout)
+
+
+class WhitelistNetworks(unittest.TestCase):
+    """An IPv6 network that overlaps a range whose addresses carry an IPv4
+    address can admit more than an IPv4 /8 of the destinations reached through
+    it unless it fixes at least 8 bits of the embedded address."""
+
+    def problem(self, network):
+        return validate_models.whitelist_ipv6_embedded_ipv4_problem(ipaddress.ip_network(network, strict=False))
+
+    # (range name, first prefix accepted, a network inside it at that prefix)
+    FLOORS = [
+        ("NAT64 well-known prefix", 104, "64:ff9b::1400:0"),
+        ("NAT64 local-use prefix", 104, "64:ff9b:1::1400:0"),
+        ("6to4 range", 24, "2002:1400::"),
+        ("Teredo range", 104, "2001:0:1400::eb00:0"),
+    ]
+
+    def test_each_range_holds_the_ipv4_floor(self):
+        for name, floor, address in self.FLOORS:
+            with self.subTest(range=name):
+                self.assertIsNone(self.problem(f"{address}/{floor}"))
+                self.assertIsNone(self.problem(f"{address}/128"))
+                problem = self.problem(f"{address}/{floor - 1}")
+                self.assertIsNotNone(problem)
+                self.assertIn(f"overlaps the {name}", problem)
+                self.assertIn(f"a prefix shorter than /{floor} can admit more than an IPv4 /8", problem)
+
+    def test_the_local_use_prefix_holds_the_floor_in_every_layout(self):
+        """Inside 64:ff9b:1::/48 the operator chooses the RFC 6052 prefix
+        length (/48, /56, /64 or /96), which puts the IPv4 address at bit 48,
+        56, 72 or 96. A network at the operator's own prefix fixes none of the
+        address; a /104 fixes 8 bits of it in the /96 layout and all of it in
+        the others."""
+        refused = ("64:ff9b:1:ab00::/56", "64:ff9b:1:ab::/64", "64:ff9b:1::/96", "64:ff9b:1::/103",
+                   "64:ff9b:1:1400::/56")
+        for network in refused:
+            with self.subTest(network=network):
+                problem = self.problem(network)
+                self.assertIsNotNone(problem)
+                self.assertIn("at bit 48, 56, 72 or 96", problem)
+                self.assertIn("a prefix shorter than /104", problem)
+        # 1.2.3.4 in the /56, /64 and /96 layouts (RFC 6052 section 2.2), and a /104 of the /96 layout.
+        for network in ("64:ff9b:1:ab01:2:304::/104", "64:ff9b:1:ab:1:203:400:0/104", "64:ff9b:1::102:304/128",
+                        "64:ff9b:1::1400:0/104"):
+            with self.subTest(network=network):
+                self.assertIsNone(self.problem(network))
+
+    def test_a_network_that_holds_a_range_is_refused(self):
+        cases = {
+            "64:ff9b::/64": "NAT64 well-known prefix",
+            "64:ff9b::/47": "NAT64 well-known prefix",
+            "64:ff9b:1::/47": "NAT64 well-known prefix",
+            "64:ff9b:1::/48": "NAT64 local-use prefix",
+            "2002::/16": "6to4 range",
+            "2001::/16": "Teredo range",
+            "2001::/31": "Teredo range",
+        }
+        for network, name in cases.items():
+            with self.subTest(network=network):
+                problem = self.problem(network)
+                self.assertIsNotNone(problem)
+                self.assertIn(f"overlaps the {name}", problem)
+
+    def test_other_networks_pass(self):
+        for network in ("::ffff:0:0/96", "::/64", "::/96", "2001:db8::/32", "2001:1::/32", "2003::/16",
+                        "2a00::/16", "64:ff9b:2::/48", "10.0.0.0/8", "20.0.0.0/8"):
+            with self.subTest(network=network):
+                self.assertIsNone(self.problem(network))
+
+
+class WhitelistDomainPatterns(unittest.TestCase):
+    """What a domain pattern admits, read as clients read it: a '*' is any
+    non-empty text, dots included; a family span is part of one label. The
+    owner of a name is the label left of the longest shared hosting or public
+    suffix it ends with, or of its top-level label: the rules of the Public
+    Suffix List snapshot, the published shared hosting suffixes and the
+    validator's own. A pattern is refused when
+    the names it admits can have more than one owner, or when it matches no
+    host name (clients compare a trailing dot as written, and no name they
+    compare ends in one; they compare ASCII names, an internationalised label
+    in its xn-- form); each refusal says which, and what the pattern
+    admits."""
+
+    SHARED = validate_models.whitelist_suffixes(
+        json.loads(PARAMS.read_text())["shared_hosting_public_suffixes"])
+
+    def problem(self, pattern, list_name="github"):
+        return validate_models.whitelist_domain_pattern_problem(pattern, list_name, self.SHARED)
+
+    ACCEPTED = [
+        ("github", "api.github.com"),
+        ("github", "amazonaws.com"),
+        ("github", "*.example.com"),
+        ("github", "*.example.co.uk"),
+        ("github", "*cdn.example.com"),
+        ("github", "*-api.example.com"),
+        ("github", "foo*.example.com"),
+        ("github", "api.*.example.com"),
+        ("github", "node-*.example.net"),
+        ("github", "a*.b*.example.com"),
+        ("github", "hosted-compute-*.githubapp.com"),
+        ("github", "*.service.blob.core.windows.net"),
+        ("github", "*.actions.githubusercontent.com"),
+        # Left of a parent of shared suffixes, but no shared suffix there ends
+        # in 'cdn' or 'x': the names stay under 'windows.net'.
+        ("github", "*cdn.core.windows.net"),
+        ("github", "*x.windows.net"),
+        ("github", "node-<chars>.example.com"),
+        ("github", "store<digits:1-2>.example.com"),
+        # A span in the first label can spell a suffix, but no label is left
+        # of it to name a customer.
+        ("github", "<chars>.core.windows.net"),
+        # No suffix one label longer than 'windows.net' or 'core.windows.net'
+        # has a first label of digits, or of 'x' and more, or of 'b', digits
+        # and 'b'.
+        ("github", "foo.<digits:1-3>.windows.net"),
+        ("github", "foo.x<chars>.windows.net"),
+        ("github", "x.b<digits:1-9>b.core.windows.net"),
+        # Spells the suffix itself: no label is left of it.
+        ("github", "blob.c<chars>.windows.net"),
+        # 'blob.core.windows.net' would need 'blob' where 'foo' stands.
+        ("github", "a.foo.c<chars>.windows.net"),
+        # Ends like a suffix whose customers sit below the provider's labels,
+        # but not at a label boundary.
+        ("github", "*.foo.myamazonaws.com"),
+        ("builder", "*.amazonaws.com"),
+        ("builder", "*.AMAZONAWS.COM"),
+        # Under the top-level label 'evil', whatever the labels left of it spell.
+        ("github", "*.amazonaws.com.evil"),
+        # An exception rule of the snapshot ('!city.kobe.jp', '!www.ck') makes
+        # its name a registrable name under a wildcard rule.
+        ("github", "*.city.kobe.jp"),
+        ("github", "*.www.ck"),
+        ("github_ubuntu", "umsa*.blob.core.windows.net"),
+        # Below the customer's own label under the validator's extra suffixes.
+        ("github", "*.myserver.database.windows.net"),
+        ("github", "*.tenant.privatelink.blob.core.windows.net"),
+        ("github", "*.acme.okta.com"),
+        # An internationalised name in its ASCII form.
+        ("github", "*.xn--bcher-kva.example"),
+    ]
+
+    REFUSED = [
+        # No host name.
+        ("github", "", "has no label: it matches no name"),
+        ("github", ".", "ends in a dot: it matches no host name"),
+        ("github", "example.com.", "ends in a dot: it matches no host name"),
+        ("github", "example.com..", "ends in a dot: it matches no host name"),
+        ("github", "*.example.com.", "ends in a dot: it matches no host name"),
+        ("builder", "*.amazonaws.com.", "ends in a dot: it matches no host name"),
+        ("github", "a..example.com", "has an empty label: it matches no host name"),
+        ("github", ".example.com", "has an empty label: it matches no host name"),
+        ("github", ".*", "has an empty label: it matches no host name"),
+        ("github", "<chars><chars>.example.com", "is not a family form clients read"),
+        ("github", "*<chars>.example.com", "is not a family form clients read"),
+        ("github", "<digits:1-0>.example.com", "is not a family form clients read"),
+        ("github", "<digits:1-64>.example.com", "is not a family form clients read"),
+        ("github", "<x>.example.com", "is not a family form clients read"),
+        ("github", "a>b.example.com", "is not a family form clients read"),
+        # Clients compare ASCII names: an internationalised label arrives in its xn-- form.
+        ("github", "b\u00fccher.example", "holds a non-ASCII character: it matches no host name. Write the name in its ASCII (xn--) form"),
+        ("github", "*.\u516c\u53f8.cn", "holds a non-ASCII character"),
+        # Python's lower() maps U+212A KELVIN SIGN onto 'k'; clients lower ASCII letters only.
+        ("github", "\u212a8s.example.com", "holds a non-ASCII character"),
+        ("github", "example.com\u00a0", "holds a non-ASCII character"),
+        # No fixed owner at all.
+        ("github", "*", "has no label but wildcards: it admits names of every owner"),
+        ("github", "**", "has no label but wildcards: it admits names of every owner"),
+        ("github", "*.*", "has no label but wildcards: it admits names of every owner"),
+        ("github", "example.*", "ends in a wildcard label: it admits names under every top-level domain, of every owner"),
+        ("github", "foo*", "has a wildcard in its last label: it admits names under more than one top-level domain"),
+        ("github", "example.co*", "has a wildcard in its last label"),
+        ("github", "example.<chars>", "has a family span in its last label"),
+        # A whole-label wildcard over a suffix.
+        ("github", "*.com", "is a wildcard over a single label: it admits names of every owner under 'com'"),
+        ("github", "*.*.com", "is a wildcard over a single label"),
+        ("github", "*.local", "is a wildcard over a single label"),
+        ("github", "*.amazonaws.com", "is a wildcard over the shared hosting suffix 'amazonaws.com': it admits the names of every customer of it"),
+        ("builder", "*.*.amazonaws.com", "is a wildcard over the shared hosting suffix 'amazonaws.com'"),
+        ("github", "*.CloudFront.NET", "is a wildcard over the shared hosting suffix 'cloudfront.net'"),
+        ("github", "*.azurefd.net", "is a wildcard over the shared hosting suffix 'azurefd.net'"),
+        ("github", "*.trafficmanager.net", "is a wildcard over the shared hosting suffix 'trafficmanager.net'"),
+        ("github", "*.t-msedge.net", "is a wildcard over the shared hosting suffix 't-msedge.net'"),
+        ("github", "*.web.core.windows.net", "is a wildcard over the shared hosting suffix 'web.core.windows.net'"),
+        ("github", "*.co.uk", "is a wildcard over the public suffix 'co.uk': it admits the names of every owner under it"),
+        ("github", "*.com.au", "is a wildcard over the public suffix 'com.au'"),
+        ("github", "*.ne.jp", "is a wildcard over the public suffix 'ne.jp'"),
+        # A whole-label wildcard over a parent of a suffix.
+        ("github", "*.core.windows.net", "is a wildcard over 'core.windows.net', a parent of the shared hosting suffix 'blob.core.windows.net': it admits the names of every customer of 'blob.core.windows.net'"),
+        ("github", "*.windows.net", "is a wildcard over 'windows.net', a parent of the shared hosting suffix"),
+        ("github", "*.googleapis.com", "is a wildcard over the shared hosting suffix 'googleapis.com'"),
+        ("github", "*.azure.com", "a parent of the shared hosting suffix 'cloudapp.azure.com'"),
+        ("github", "*.*.core.windows.net", "a parent of the shared hosting suffix 'blob.core.windows.net'"),
+        # A wildcard or span in the registrable label.
+        ("github", "foo*.com", "has a wildcard in the label left of the top-level domain 'com': it admits names of more than one owner under it"),
+        ("github", "api.*example.com", "has a wildcard in the label left of the top-level domain 'com'"),
+        ("github", "*example.com", "has a wildcard in the label left of the top-level domain 'com'"),
+        ("github", "x.*.com", "has a wildcard in the label left of the top-level domain 'com'"),
+        ("github", "x*.co.uk", "has a wildcard in the label left of the public suffix 'co.uk': it admits names of more than one owner under it"),
+        ("github", "x*.amazonaws.com", "has a wildcard in the label left of the shared hosting suffix 'amazonaws.com': it admits names of more than one customer of it"),
+        ("github", "a*.blob.core.windows.net", "has a wildcard in the label left of the shared hosting suffix 'blob.core.windows.net'"),
+        ("github", "a*.github.io", "has a wildcard in the label left of the shared hosting suffix 'github.io'"),
+        ("builder", "umsa*.blob.core.windows.net", "has a wildcard in the label left of the shared hosting suffix 'blob.core.windows.net'"),
+        ("github", "umsa*.blob.core.windows.net", "has a wildcard in the label left of the shared hosting suffix 'blob.core.windows.net'"),
+        ("github", "<chars>.com", "has a family span in the label left of the top-level domain 'com'"),
+        ("github", "store<digits:1-2>.blob.core.windows.net", "has a family span in the label left of the shared hosting suffix 'blob.core.windows.net'"),
+        # A wildcard that completes a suffix of which the fixed labels are a parent.
+        ("github", "x*.core.windows.net", "has a wildcard left of 'core.windows.net' that can complete the shared hosting suffix 'blob.core.windows.net'"),
+        ("github", "*blob.core.windows.net", "that can complete the shared hosting suffix 'blob.core.windows.net'"),
+        ("github", "*ob.core.windows.net", "that can complete the shared hosting suffix 'blob.core.windows.net'"),
+        ("github", "foo*.windows.net", "has a wildcard left of 'windows.net' that can complete the shared hosting suffix"),
+        # A family span whose label, with the labels fixed around it, can
+        # make a shared hosting suffix, with a fixed label left of it.
+        ("github", "foo.<chars>.windows.net", "has a family span that can complete the shared hosting suffix 'database.windows.net': it admits names of a customer of 'database.windows.net' and names of other owners"),
+        ("github", "acme.<chars>.salesforce.com", "can complete the shared hosting suffix 'my.salesforce.com'"),
+        ("github", "o1.<chars>.sentry.io", "can complete the shared hosting suffix 'ingest.sentry.io'"),
+        ("github", "x.b<chars>b.core.windows.net", "can complete the shared hosting suffix 'blob.core.windows.net'"),
+        # 'googleapis.com' is itself a suffix: the span is in the registrable label.
+        ("github", "x.st<chars>e.googleapis.com", "has a family span in the label left of the shared hosting suffix 'googleapis.com'"),
+        ("github", "x.st<digits:1-9>e.googleapis.com", "has a family span in the label left of the shared hosting suffix 'googleapis.com'"),
+        ("github", "foo.<chars>.github.dev", "can complete the shared hosting suffix 'app.github.dev'"),
+        ("github", "foo.<chars>.azure.net", "can complete the shared hosting suffix 'storage.azure.net'"),
+        ("github", "foo.<chars>.core.windows.net", "can complete the shared hosting suffix 'blob.core.windows.net'"),
+        ("github", "blob.<chars>.windows.net", "can complete the shared hosting suffix 'database.windows.net'"),
+        ("github", "foo.blob.<chars>.windows.net", "can complete the shared hosting suffix 'blob.core.windows.net'"),
+        ("github", "foo.blob.c<chars>.windows.net", "can complete the shared hosting suffix 'blob.core.windows.net'"),
+        ("github", "foo.ingest.u<chars>.sentry.io", "can complete the shared hosting suffix 'ingest.us.sentry.io'"),
+        # Suffixes the Public Suffix List snapshot holds and the published list
+        # does not: its private section, its ICANN section, its wildcard rules
+        # ('*.x' makes every 'label.x' a suffix) of both sections.
+        ("github", "*.duckdns.org", "is a wildcard over the shared hosting suffix 'duckdns.org': it admits the names of every customer of it"),
+        ("github", "*-x.duckdns.org", "has a wildcard in the label left of the shared hosting suffix 'duckdns.org'"),
+        ("github", "*.map.fastly.net", "is a wildcard over the shared hosting suffix 'map.fastly.net'"),
+        ("github", "*.eu.ngrok.io", "is a wildcard over the shared hosting suffix 'eu.ngrok.io'"),
+        ("github", "*.co.id", "is a wildcard over the public suffix 'co.id': it admits the names of every owner under it"),
+        ("github", "x*.com.my", "has a wildcard in the label left of the public suffix 'com.my'"),
+        ("github", "*.xn--55qx5d.cn", "is a wildcard over the public suffix 'xn--55qx5d.cn'"),
+        # A wildcard rule's root is a suffix too ('*.r.appspot.com' makes 'r.appspot.com' one).
+        ("github", "*.r.appspot.com", "is a wildcard over the shared hosting suffix 'r.appspot.com'"),
+        ("github", "<chars>.0emm.com", "has a family span in the label left of the shared hosting suffix '0emm.com'"),
+        ("github", "*foo.r.appspot.com", "has a wildcard in the label left of the shared hosting suffix 'r.appspot.com'"),
+        ("github", "*.amazonaws.com.cn", "a parent of the shared hosting suffix"),
+        ("github", "foo.<chars>.compute.amazonaws.com", "has a family span in the label left of the shared hosting suffix 'compute.amazonaws.com'"),
+        ("github", "*.x.compute.amazonaws.com", "is a wildcard over the shared hosting suffix 'x.compute.amazonaws.com'"),
+        ("github", "*.sch.uk", "is a wildcard over the public suffix 'sch.uk'"),
+        ("github", "*.x.ck", "is a wildcard over the public suffix 'x.ck'"),
+        ("github", "foo.<chars>.kobe.jp", "has a family span in the label left of the public suffix 'kobe.jp': it admits names of more than one owner under it"),
+        ("github", "<chars>.kobe.jp", "has a family span in the label left of the public suffix 'kobe.jp'"),
+        ("github", "x*y.kobe.jp", "has a wildcard in the label left of the public suffix 'kobe.jp'"),
+        # Under a suffix whose customers sit below the provider's own labels.
+        ("github", "*.foo.amazonaws.com", "has a wildcard under the shared hosting suffix 'amazonaws.com'"),
+        ("github", "x*.foo.amazonaws.com", "has a wildcard under the shared hosting suffix 'amazonaws.com'"),
+        ("github", "*.westeurope.cloudapp.azure.com", "has a wildcard under the shared hosting suffix 'cloudapp.azure.com'"),
+        ("github", "*.z01.azurefd.net", "has a wildcard under the shared hosting suffix 'azurefd.net'"),
+        ("github", "*.z13.web.core.windows.net", "has a wildcard under the shared hosting suffix 'web.core.windows.net'"),
+        ("github", "*.svc.a.run.app", "has a wildcard under the shared hosting suffix 'run.app'"),
+        ("github", "*.scm.azurewebsites.net", "has a wildcard under the shared hosting suffix 'azurewebsites.net'"),
+        ("github", "<chars>.foo.amazonaws.com", "has a family span under the shared hosting suffix 'amazonaws.com'"),
+        # The snapshot names these provider labels itself.
+        ("github", "*.s3.amazonaws.com", "is a wildcard over the shared hosting suffix 's3.amazonaws.com'"),
+        ("github", "x*.s3.amazonaws.com", "has a wildcard in the label left of the shared hosting suffix 's3.amazonaws.com'"),
+        ("github", "<chars>.s3.amazonaws.com", "has a family span in the label left of the shared hosting suffix 's3.amazonaws.com'"),
+        ("github", "*.a.run.app", "is a wildcard over the shared hosting suffix 'a.run.app'"),
+        # Namespaces neither the snapshot nor the published list holds: the
+        # validator's extra suffixes (a customer's label next) ...
+        ("github", "*.database.windows.net", "is a wildcard over the shared hosting suffix 'database.windows.net'"),
+        ("github", "*.privatelink.database.windows.net", "is a wildcard over the shared hosting suffix 'privatelink.database.windows.net'"),
+        ("github", "*.openai.azure.com", "is a wildcard over the shared hosting suffix 'openai.azure.com'"),
+        ("github", "*.privatelink.openai.azure.com", "is a wildcard over the shared hosting suffix 'privatelink.openai.azure.com'"),
+        ("github", "*.documents.azure.com", "is a wildcard over the shared hosting suffix 'documents.azure.com'"),
+        ("github", "*.privatelink.documents.azure.com", "is a wildcard over the shared hosting suffix 'privatelink.documents.azure.com'"),
+        ("github", "*.privatelink.blob.core.windows.net", "is a wildcard over the shared hosting suffix 'privatelink.blob.core.windows.net'"),
+        ("github", "*.ingest.de.sentry.io", "is a wildcard over the shared hosting suffix 'ingest.de.sentry.io'"),
+        ("github", "*.functions.supabase.co", "is a wildcard over the shared hosting suffix 'functions.supabase.co'"),
+        ("github", "*.jfrog.io", "is a wildcard over the shared hosting suffix 'jfrog.io'"),
+        ("github", "*.okta.com", "is a wildcard over the shared hosting suffix 'okta.com'"),
+        ("github", "acme-<chars>.okta.com", "has a family span in the label left of the shared hosting suffix 'okta.com'"),
+        # ... and its deep suffixes (the provider's labels next).
+        ("github", "*.blob.storage.azure.net", "has a wildcard under the shared hosting suffix 'storage.azure.net'"),
+        ("github", "*.management.azure-api.net", "has a wildcard under the shared hosting suffix 'azure-api.net'"),
+        ("github", "*.westus.data.azurecr.io", "has a wildcard under the shared hosting suffix 'azurecr.io'"),
+        ("github", "*.euw.devtunnels.ms", "has a wildcard under the shared hosting suffix 'devtunnels.ms'"),
+        ("github", "*.lightning.force.com", "has a wildcard under the shared hosting suffix 'force.com'"),
+        ("github", "*.sandbox.my.salesforce.com", "has a wildcard under the shared hosting suffix 'my.salesforce.com'"),
+        ("github", "*.apps.googleusercontent.com", "has a wildcard under the shared hosting suffix 'googleusercontent.com'"),
+    ]
+
+    def test_accepted_patterns(self):
+        for list_name, pattern in self.ACCEPTED:
+            with self.subTest(list=list_name, pattern=pattern):
+                self.assertIsNone(self.problem(pattern, list_name))
+
+    def test_refused_patterns_say_what_they_admit(self):
+        for list_name, pattern, reason in self.REFUSED:
+            with self.subTest(list=list_name, pattern=pattern):
+                problem = self.problem(pattern, list_name)
+                self.assertIsNotNone(problem)
+                self.assertIn(reason, problem)
+                self.assertTrue(": it admits " in problem or ": it can admit " in problem
+                                or ": it matches " in problem, problem)
+
+    def test_a_trailing_dot_is_refused_before_any_other_rule(self):
+        patterns = [(list_name, pattern) for list_name, pattern in self.ACCEPTED] \
+            + [(list_name, pattern) for list_name, pattern, _ in self.REFUSED if pattern]
+        for list_name, pattern in patterns:
+            for suffix in ('.', '..'):
+                with self.subTest(list=list_name, pattern=pattern + suffix):
+                    self.assertEqual(self.problem(pattern + suffix, list_name),
+                                     "ends in a dot: it matches no host name")
+
+    def test_a_family_span_completes_a_suffix_only_with_text_of_its_class(self):
+        shared = validate_models.WhitelistSuffixes({"s3.example.net", "a_b.example.net"})
+        cases = {
+            "foo.s<digits:1-2>.example.net": "'s3.example.net'",
+            "foo.<chars>.example.net": "'a_b.example.net'",
+            "foo.a<chars>.example.net": "'a_b.example.net'",
+            "foo.<digits:1-2>.example.net": None,
+            "foo.s<digits:1-2>x.example.net": None,
+            "foo.s3<chars>.example.net": None,
+        }
+        for pattern, parent in cases.items():
+            with self.subTest(pattern=pattern):
+                problem = validate_models.whitelist_domain_pattern_problem(pattern, "github", shared)
+                if parent is None:
+                    self.assertIsNone(problem)
+                else:
+                    self.assertIsNotNone(problem)
+                    self.assertIn(f"can complete the shared hosting suffix {parent}", problem)
+
+    def test_a_wildcard_can_complete_a_wildcard_rule(self):
+        """A wildcard rule's '*' stands for any label, so a wildcard left of
+        its root can complete it. Under the snapshot the root is a suffix
+        itself and the registrable rule refuses first ('*foo.r.appspot.com',
+        'x*y.kobe.jp' in REFUSED); the completion check refuses when the
+        root is a name, as an exception rule that names it makes it."""
+        empty = {"names": frozenset(), "wildcards": frozenset(), "exceptions": frozenset()}
+        suffixes = validate_models.WhitelistSuffixes(set(), {
+            "icann": empty,
+            "private": {"names": frozenset(), "wildcards": frozenset({"x.example"}),
+                        "exceptions": frozenset({"x.example"})},
+        })
+        cases = {
+            "*foo.x.example": "has a wildcard left of 'x.example' that can complete the shared hosting suffix '*.x.example'",
+            "x*y.x.example": "has a wildcard left of 'x.example' that can complete the shared hosting suffix '*.x.example'",
+            "*.x.example": "is a wildcard over 'x.example', a parent of the shared hosting suffix '*.x.example'",
+            "*foo.y.example": None,
+        }
+        for pattern, reason in cases.items():
+            with self.subTest(pattern=pattern):
+                problem = validate_models.whitelist_domain_pattern_problem(pattern, "github", suffixes)
+                if reason is None:
+                    self.assertIsNone(problem)
+                else:
+                    self.assertIsNotNone(problem)
+                    self.assertIn(reason, problem)
+
+    def test_the_longest_suffix_names_the_owner(self):
+        nested = validate_models.WhitelistSuffixes({"sentry.io", "ingest.sentry.io"})
+        problem = validate_models.whitelist_domain_pattern_problem("*.ingest.sentry.io", "github", nested)
+        self.assertIsNotNone(problem)
+        self.assertIn("shared hosting suffix 'ingest.sentry.io'", problem)
+        for pattern in ("o1.ingest.sentry.io", "*.o1.ingest.sentry.io", "*.example.sentry.io"):
+            with self.subTest(pattern=pattern):
+                self.assertIsNone(validate_models.whitelist_domain_pattern_problem(pattern, "github", nested))
+
+    def test_the_known_wide_patterns_hold_only_in_their_own_list(self):
+        for owner, pattern in sorted(validate_models.WHITELIST_KNOWN_WIDE_PATTERNS):
+            for list_name in ("edamame", "builder", "github", "github_macos", "github_ubuntu", "github_windows"):
+                with self.subTest(pattern=pattern, list=list_name):
+                    if list_name == owner:
+                        self.assertIsNone(self.problem(pattern, list_name))
+                    else:
+                        self.assertIsNotNone(self.problem(pattern, list_name))
+
+    def test_the_validator_lists_are_lowercase_host_names(self):
+        host = r'[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+'
+        for name in ("WHITELIST_EXTRA_SHARED_SUFFIXES", "WHITELIST_DEEP_SHARED_SUFFIXES"):
+            entries = getattr(validate_models, name)
+            self.assertTrue(entries, name)
+            for entry in entries:
+                with self.subTest(list=name, entry=entry):
+                    self.assertRegex(entry, f"^{host}$")
+        # An extra entry the snapshot holds is one too many: the snapshot is
+        # refreshed, the extra list is not.
+        psl = validate_models.load_public_suffix_list()
+        for entry in validate_models.WHITELIST_EXTRA_SHARED_SUFFIXES:
+            self.assertNotIn(entry, psl["private"]["names"] | psl["icann"]["names"], entry)
+        for _, pattern in validate_models.WHITELIST_KNOWN_WIDE_PATTERNS:
+            self.assertEqual(pattern, pattern.strip().lower())
+            self.assertFalse(pattern.endswith('.'), pattern)
+
+    # The second-level zones the validator listed itself until it read the
+    # Public Suffix List snapshot: each is a public suffix of the snapshot's
+    # ICANN section.
+    PUBLIC_SUFFIXES_ONCE_LISTED = [
+        f"{zone}.{tld}"
+        for tld, zones in (
+            ('ar', 'com edu gob net org'),
+            ('au', 'asn com edu gov id net org'),
+            ('br', 'com edu gov net org'),
+            ('cn', 'ac com edu gov net org'),
+            ('hk', 'com edu gov net org'),
+            ('il', 'ac co gov net org'),
+            ('in', 'ac co edu gov net org'),
+            ('jp', 'ac ad co ed go gr lg ne or'),
+            ('kr', 'ac co go ne or re'),
+            ('mx', 'com edu gob net org'),
+            ('nz', 'ac co govt net org'),
+            ('sg', 'com edu gov net org'),
+            ('tr', 'com edu gov net org'),
+            ('tw', 'com edu gov net org'),
+            ('uk', 'ac co gov ltd me net nhs org plc'),
+            ('za', 'ac co gov net org'),
+        )
+        for zone in zones.split()
+    ]
+
+    def test_the_public_suffixes_once_listed_are_in_the_snapshot(self):
+        self.assertEqual(len(self.PUBLIC_SUFFIXES_ONCE_LISTED), 93)
+        icann = validate_models.load_public_suffix_list()["icann"]["names"]
+        for suffix in self.PUBLIC_SUFFIXES_ONCE_LISTED:
+            with self.subTest(suffix=suffix):
+                self.assertIn(suffix, icann)
+                self.assertEqual(self.problem(f"*.{suffix}"),
+                                 f"is a wildcard over the public suffix '{suffix}': "
+                                 f"it admits the names of every owner under it")
+
+    def test_the_published_patterns_are_accepted(self):
+        data = json.loads(WHITELISTS.read_text())
+        for whitelist in data["whitelists"]:
+            for endpoint in whitelist["endpoints"]:
+                patterns = ([endpoint["domain"]] if endpoint.get("domain") else []) + (endpoint.get("domains") or [])
+                for pattern in patterns:
+                    with self.subTest(list=whitelist["name"], pattern=pattern):
+                        self.assertIsNone(self.problem(pattern, whitelist["name"]))
 
 
 if __name__ == "__main__":
