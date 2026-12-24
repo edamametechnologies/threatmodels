@@ -43,10 +43,12 @@ jobs:
     environment: model-signing
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@v3.1.4
+        uses: actions/setup-python@3542bca2639a428e1796aaa6a2ffef0c0f575566 # v3.1.4
         with:
           python-version: '3.11'
 
@@ -73,13 +75,17 @@ jobs:
             --key-env MODEL_SIGNING_KEY --certificate-env MODEL_SIGNING_CERT
 
       - name: Verify against the embedded root keys
+        env:
+          ROOT_PUBLIC_KEYS: ${{ vars.MODEL_ROOT_PUBLIC_KEYS }}
         run: |
           args=()
-          for key in ${{ vars.MODEL_ROOT_PUBLIC_KEYS }}; do args+=(--public-key "$key"); done
+          # Space-separated hex keys: split on purpose.
+          # shellcheck disable=SC2086
+          for key in $ROOT_PUBLIC_KEYS; do args+=(--public-key "$key"); done
           python3 src/publish/sign-manifest.py verify --scope data --branch main "${args[@]}"
 
       - name: Upload the signed data manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: signed-data-manifest
           path: |
@@ -106,22 +112,25 @@ jobs:
           edamame_pin: ${{ secrets.EDAMAME_POSTURE_PIN }}
           edamame_id: ${{ github.run_id }}
           checkout: true
+          persist_credentials: false
           wait_for_api: true
           wait_repository: edamametechnologies/edamame_core
           token: ${{ secrets.DEV_GITHUB_TOKEN }}
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        # The checkout keeps its credentials (the default): create-pull-request
+        # below runs git in this clone.
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download the signed data manifest
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: signed-data-manifest
           path: signed
 
       - name: Create Pull Request
         id: create-pr
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7.0.11
         with:
           token: ${{ secrets.DEV_GITHUB_TOKEN }}
           add-paths: |
@@ -141,6 +150,7 @@ jobs:
 
       - name: Enable PR auto-merge
         if: steps.create-pr.outputs.pull-request-number
-        run: gh pr merge --auto --squash "${{ steps.create-pr.outputs.pull-request-number }}"
+        run: gh pr merge --auto --squash "${STEPS_CREATE_PR_OUTPUTS_PULL_REQUEST_NUMBER}"
         env:
           GH_TOKEN: ${{ secrets.DEV_GITHUB_TOKEN }}
+          STEPS_CREATE_PR_OUTPUTS_PULL_REQUEST_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}

@@ -30,6 +30,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "src" / "publish" / "validate-models.py"
 PARAMS = ROOT / "cve-detection-params-db.json"
 VISIBILITY = ROOT / "agent-visibility-params-db.json"
+CATALOG = ROOT / "sensitive-paths-db.json"
 WHITELISTS = ROOT / "whitelists-db.json"
 
 spec = importlib.util.spec_from_file_location("validate_models", VALIDATOR)
@@ -323,6 +324,46 @@ class CargoInstallManagerKeys(unittest.TestCase):
                 self.assertIn("cargo_install_manager_basenames", result.stdout, name)
 
 
+class ModelDependentBusWeights(unittest.TestCase):
+    """The cross-engine flags of zero_weight_evidence_keys weigh 0.0. Every
+    other weight keeps its range."""
+
+    ZERO = (
+        "divergence_prohibition_on_session",
+        "declared_confinement_mismatch",
+        "transcript_prompt_injection_hit",
+        "transcript_secret_exposure_hit",
+    )
+
+    def test_the_published_weights_are_zero(self):
+        data = json.loads(PARAMS.read_text())
+        for key in self.ZERO:
+            self.assertEqual(data["evidence_weights"][key], 0.0, key)
+
+    def test_a_weight_other_than_zero_fails(self):
+        def weigh(key, value):
+            def mutate(data):
+                data["evidence_weights"][key] = value
+            return mutate
+
+        for key in self.ZERO:
+            for value in (0.5, -0.5):
+                with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as directory:
+                    result = run_validator(resigned_copy(directory, weigh(key, value)))
+                    self.assertNotEqual(result.returncode, 0, key)
+                    self.assertIn(key, result.stdout, key)
+                    self.assertIn("must be 0.0", result.stdout, key)
+
+    def test_the_flags_mcp_serves_stay_free(self):
+        def weigh(data):
+            data["evidence_weights"]["divergence_verdict_active"] = 0.5
+            data["evidence_weights"]["mcp_endpoint_risk"] = 0.5
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_copy(directory, weigh))
+            self.assertEqual(result.returncode, 0, result.stdout[-2000:])
+
+
 class WixBurnLayoutKeys(unittest.TestCase):
     """The layout keys the WiX Burn layout grade reads: the folder's name
     wrapping, the engine directories, the executable extensions."""
@@ -340,6 +381,25 @@ class WixBurnLayoutKeys(unittest.TestCase):
                 else:
                     self.assertNotEqual(result.returncode, 0, age)
                     self.assertIn("parent_fetch_max_age_secs", result.stdout, age)
+
+    def test_the_engine_copy_patch_bound_is_a_few_dozen_bytes(self):
+        # FP-WIN-58 (2.3.6): 64 is the largest count a publication may carry
+        # (the published value is 24, what WiX rewrites at most); one byte
+        # more, a negative count or a fraction is refused.
+        for patched, accepted in ((0, True), (24, True), (64, True), (65, False), (-1, False), (1.5, False), (True, False)):
+            def mutate(data, patched=patched):
+                data["wix_burn_layout"]["engine_copy_max_patched_bytes"] = patched
+            with self.subTest(patched=patched), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                if accepted:
+                    self.assertEqual(result.returncode, 0, result.stdout[-2000:])
+                else:
+                    self.assertNotEqual(result.returncode, 0, patched)
+                    self.assertIn("engine_copy_max_patched_bytes", result.stdout, patched)
+
+    def test_the_published_engine_copy_patch_bound(self):
+        data = json.loads(PARAMS.read_text())
+        self.assertEqual(data["wix_burn_layout"]["engine_copy_max_patched_bytes"], 24)
 
     def test_a_refused_layout_value_fails(self):
         def burn(key, value):
@@ -383,6 +443,7 @@ class WixBurnLayoutKeys(unittest.TestCase):
             "a parent fetch age of hours": (burn("parent_fetch_max_age_secs", 7200), "parent_fetch_max_age_secs"),
             "a parent fetch age over ten minutes": (burn("parent_fetch_max_age_secs", 601), "between 1 and 600"),
             "a parent fetch age not an integer": (burn("parent_fetch_max_age_secs", True), "parent_fetch_max_age_secs"),
+            "no engine copy patch bound": (drop("engine_copy_max_patched_bytes"), "wix_burn_layout"),
             "no os_program_roots": (drop("os_program_roots"), "wix_burn_layout"),
             "empty os_program_roots": (burn("os_program_roots", []), "os_program_roots"),
             "the drive's root as an OS program root": (burn("os_program_roots", ["/"]), "os_program_roots"),
@@ -490,6 +551,121 @@ class TranscriptStoreFindingMode(unittest.TestCase):
 
 
 DROP = object()
+
+
+class AgentIdentityPaths(unittest.TestCase):
+    """`agent_identity_paths`: a needle names one agent only, wherever it
+    appears, and an agent's scope patterns are globs that name it."""
+
+    def test_the_published_needles_are_in_no_unrelated_name(self):
+        needles = json.loads(VISIBILITY.read_text())["agent_identity_paths"]["lineage_needles"]
+        innocent = [
+            "/usr/bin/pip", "/usr/local/bin/pip3.12 install requests", "/home/pi/projects/x",
+            "/opt/api/server", "/home/dev/raspberry-pi/main.py", "/usr/bin/pipx run black",
+            "/home/dev/projects/pi/main.py", "/opt/decline/bin", "/usr/bin/incline-tools",
+            "c:\\users\\dev\\pi.exe", "/home/dev/paseo-de-gracia/notes.txt", "/usr/bin/python3",
+            "/applications/mipaseo.app/contents/macos/mipaseo", "curl https://elpaseo.app/menu",
+        ]
+        for text in innocent:
+            for entry in needles:
+                self.assertNotIn(entry["needle"], text)
+
+    def test_refused_values_name_their_key(self):
+        def needle(text, agent, at=None, with_store=False):
+            def mutate(data):
+                needles = data["agent_identity_paths"]["lineage_needles"]
+                needles.insert(len(needles) if at is None else at,
+                               {"needle": text, "agent_type": agent, "with_store": with_store})
+            return mutate
+
+        def runtimes(*names):
+            def mutate(data):
+                data["agent_identity_paths"]["title_runtimes"] = list(names)
+            return mutate
+
+        def scope(key, agent, pattern):
+            def mutate(data):
+                data["agent_identity_paths"][key][agent].append(pattern)
+            return mutate
+
+        def drop(key):
+            def mutate(data):
+                del data["agent_identity_paths"][key]
+            return mutate
+
+        cases = {
+            "a two-letter needle": (needle("pi", "pi"), "too short"),
+            "a two-letter path": (needle("/pi", "pi"), "too short"),
+            "a bare word of an agent's name": (needle("cline", "cline"), "too short"),
+            "a needle in upper case": (needle("Paseo.app", "paseo"), "lower case"),
+            "an unknown agent": (needle("node_modules/other/", "other"), "not an agent"),
+            "a repeated needle": (needle("pi-coding-agent", "pi"), "listed twice"),
+            "a needle behind the one it contains": (
+                needle("/.cline/data/", "pi"), "never reached"),
+            "a bare image name on any host": (needle("image:cline", "cline"), "store only"),
+            "a title on any host": (needle("title:cline", "cline"), "store only"),
+            "an empty title": (needle("title:", "pi", with_store=True), "must hold a name"),
+            "a script on any host": (needle("script:bin/cline", "cline"), "store only"),
+            "a script of any directory": (
+                needle("script:src/pi", "pi", with_store=True), "bin/ or .bin/"),
+            "an interpreter as a script": (
+                needle("script:bin/node", "pi", with_store=True), "agent's own name"),
+            "a script without a name": (
+                needle("script:bin/", "pi", with_store=True), "agent's own name"),
+            "an interpreter as an image": (
+                needle("image:node", "pi", with_store=True), "agent's own name"),
+            "a repeated title": (needle("title:pi", "pi", with_store=True), "listed twice"),
+            "a with_store that is no flag": (
+                needle("some-long-needle", "pi", with_store="yes"), "true or false"),
+            "a shell among the runtimes": (runtimes("node", "bash"), "JavaScript runtimes"),
+            "no runtime": (runtimes(), "title_runtimes"),
+            "a substring scope": (scope("scope_parent_paths", "pi", "pi"), "must start with"),
+            "a scope of a two-letter name": (
+                scope("scope_parent_paths", "pi", "*/pi"), "three letters"),
+            "an interpreter in the lineage": (
+                scope("scope_lineage_paths", "pi", "*/node"), "interpreter"),
+            "a lineage path no parent path holds": (
+                scope("scope_lineage_paths", "pi", "*/pi-other/*"), "parent paths"),
+            "a missing list": (drop("scope_lineage_paths"), "agent_identity_paths"),
+        }
+        for name, (mutate, reason) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_visibility_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
+
+    def test_the_model_traffic_names_every_agent(self):
+        for agent in ("cline", "paseo", "pi"):
+            def mutate(data, agent=agent):
+                del data["agent_llm_traffic"][agent]
+            with self.subTest(agent=agent), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_visibility_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, agent)
+                self.assertIn(agent, result.stdout, agent)
+
+
+class CredentialOpenFiles(unittest.TestCase):
+    """`credential_opens.cold_files`: each is in a catalog label, whose
+    pattern is a part of the path, or its end when it ends with `$`."""
+
+    def test_a_token_file_is_in_a_label(self):
+        for pattern, listed in [
+            ("/.tool/token.json", True),
+            ("/.tool/token.json$", True),
+            ("/.tool/$", False),
+            ("/.tool/token$", False),
+        ]:
+            data = json.loads(CATALOG.read_text())
+            data["labels"]["cline"].append(pattern)
+            data["credential_opens"]["cold_files"].append("/.tool/token.json")
+            data["signature"] = ""
+            data["signature"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+            with self.subTest(pattern=pattern), tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory) / CATALOG.name
+                path.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True))
+                result = run_validator(path)
+                self.assertEqual("is in no catalog label" in result.stdout, not listed, result.stdout)
+                self.assertEqual(result.returncode == 0, listed, result.stdout)
 
 
 class CallerCheckParams(unittest.TestCase):

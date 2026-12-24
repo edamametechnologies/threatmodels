@@ -6,6 +6,10 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  # The wiki is cloned and pushed with DEV_GITHUB_TOKEN.
+  contents: read
+
 jobs:
     build:
         runs-on: ubuntu-24.04
@@ -20,6 +24,7 @@ jobs:
             edamame_pin: ${{ secrets.EDAMAME_POSTURE_PIN }}
             edamame_id: ${{ github.run_id }}
             checkout: true
+            persist_credentials: false
             # The later push authenticates with DEV_GITHUB_TOKEN, which the org IP
             # allow list refuses until the Hub lists this runner. This repository is
             # public, so the default probe answers at once: probe a private one.
@@ -28,7 +33,7 @@ jobs:
             token: ${{ secrets.DEV_GITHUB_TOKEN }}
 
         - name: Setup Python
-          uses: actions/setup-python@v3.1.4
+          uses: actions/setup-python@3542bca2639a428e1796aaa6a2ffef0c0f575566 # v3.1.4
           with:
             python-version: '3.11'
         
@@ -38,15 +43,23 @@ jobs:
             python3 src/wiki/build-wiki.py
 
         - name: Clone wiki
+          env:
+            DEV_GITHUB_TOKEN: ${{ secrets.DEV_GITHUB_TOKEN }}
           run: |
             mkdir -p /tmp/wiki/
-            git clone https://${{ secrets.DEV_GITHUB_TOKEN }}@github.com/edamametechnologies/threatmodels.wiki.git /tmp/wiki
+            # git reads the token through a credential helper, from the step's
+            # environment.
+            # shellcheck disable=SC2016  # git's shell expands the variable when it runs the helper
+            git -c credential.helper= -c 'credential.helper=!f() { test "$1" = get || exit 0; echo username=edamamedev; echo "password=$DEV_GITHUB_TOKEN"; }; f' \
+              clone https://github.com/edamametechnologies/threatmodels.wiki.git /tmp/wiki
           
         - name: Move files to the wiki repo
           run: |
             cp *.md /tmp/wiki/
             
         - name: Push to wiki
+          env:
+            DEV_GITHUB_TOKEN: ${{ secrets.DEV_GITHUB_TOKEN }}
           run: |
             cd /tmp/wiki
             git config --global user.email "dev@edamame.tech"
@@ -56,7 +69,9 @@ jobs:
             # If it succeeds (zero exit code), then push.
             if git commit -m "docs: Updated wiki files"; then
               echo "Changes committed, pushing to wiki..."
-              git push
+              # The same helper as the clone.
+              # shellcheck disable=SC2016  # git's shell expands the variable when it runs the helper
+              git -c credential.helper= -c 'credential.helper=!f() { test "$1" = get || exit 0; echo username=edamamedev; echo "password=$DEV_GITHUB_TOKEN"; }; f' push
             else
               echo "No changes to commit to wiki."
               # Exit with 0 to indicate success (no push needed/attempted)
@@ -67,7 +82,7 @@ jobs:
       name: Slack alert
       needs: [build]
       if: always() && github.event_name != 'pull_request'
-      uses: edamametechnologies/.github/.github/workflows/slack-notify.yml@main
+      uses: edamametechnologies/.github/.github/workflows/slack-notify.yml@24e8d74517ab68d1b7fc794340da06c92831fe90 # main
       with:
         results: ${{ toJSON(needs) }}
       secrets:

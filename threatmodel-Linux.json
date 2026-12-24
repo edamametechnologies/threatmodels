@@ -1,5 +1,5 @@
 {
-  "date": "December 03th 2026",
+  "date": "December 22th 2026",
   "extends": "none",
   "metrics": [
     {
@@ -2693,8 +2693,263 @@
         "ISO/IEC 42001:2023,A.6.2.6-AI system operation and monitoring",
         "OWASP GenAI Agentic Top 10,ASI10-Rogue Agents"
       ]
+    },
+    {
+      "description": [
+        {
+          "locale": "EN",
+          "summary": "Cline is installed but EDAMAME does not fully protect it: attack-pattern detection or intent-divergence detection is off, no AI model adjudicates, or its transcript observer is paused. Reasoning-plane intent is not correlated with system telemetry, weakening agent posture.",
+          "title": "Cline agent unsecured"
+        },
+        {
+          "locale": "FR",
+          "summary": "Cline est installé mais EDAMAME ne le protège pas complètement : la détection des schémas d'attaque ou la détection de divergence d'intention est désactivée, aucun modèle d'IA n'arbitre, ou son observateur de transcripts est en pause. L'intention de l'agent n'est pas corrélée avec la télémétrie système et l'agent est moins protégé.",
+          "title": "Agent Cline non sécurisé"
+        }
+      ],
+      "dimension": "applications",
+      "implementation": {
+        "class": "internal",
+        "education": [],
+        "elevation": "user",
+        "maxversion": 0,
+        "minversion": 3,
+        "system": "Linux",
+        "target": "unsecured_cline"
+      },
+      "metrictype": "bool",
+      "name": "unsecured_cline",
+      "remediation": {
+        "class": "internal",
+        "education": [
+          {
+            "class": "html",
+            "locale": "EN",
+            "target": "<p>Turn protection on in Security, connect an AI model &mdash; EDAMAME Portal or your own &mdash; in Config &gt; AI, and resume the EDAMAME transcript observer for this agent in Config &gt; Agents. Uninstall the agent if it is no longer in use.</p>"
+          },
+          {
+            "class": "html",
+            "locale": "FR",
+            "target": "<p>Activez la protection dans Sécurité, connectez un modèle d'IA &mdash; EDAMAME Portal ou le vôtre &mdash; dans Config &gt; IA, et réactivez l'observateur de transcripts EDAMAME pour cet agent dans Config &gt; Agents. Désinstallez l'agent si vous ne l'utilisez plus.</p>"
+          }
+        ],
+        "elevation": "",
+        "maxversion": 0,
+        "minversion": 3,
+        "system": "Linux",
+        "target": "agentic_ai_settings"
+      },
+      "rollback": {
+        "class": "internal",
+        "education": [
+          {
+            "class": "html",
+            "locale": "EN",
+            "target": "<p>Turn protection off in Security, disconnect the AI model in Config &gt; AI, or re-pause the EDAMAME transcript observer for this agent in Config &gt; Agents. The agent will keep running but its reasoning-plane intent will no longer be correlated with system telemetry.</p>"
+          },
+          {
+            "class": "html",
+            "locale": "FR",
+            "target": "<p>Désactivez la protection dans Sécurité, déconnectez le modèle d'IA dans Config &gt; IA, ou remettez en pause l'observateur de transcripts EDAMAME pour cet agent dans Config &gt; Agents. L'agent continuera de fonctionner mais son intention ne sera plus corrélée avec la télémétrie système.</p>"
+          }
+        ],
+        "elevation": "",
+        "maxversion": 0,
+        "minversion": 3,
+        "system": "Linux",
+        "target": "agentic_ai_settings"
+      },
+      "scope": "generic",
+      "severity": 2,
+      "tags": [
+        "AI Agent Posture",
+        "Agentic Trust Controls,GOV-02-Agent-specific incident response",
+        "Agentic Trust Controls,GOV-04-Acceptable use and shadow-agent policy",
+        "Agentic Trust Controls,RBM-01-Behavioral telemetry generation",
+        "Agentic Trust Controls,RBM-02-Behavioral drift detection",
+        "Agentic Trust Controls,RBM-05-Runtime monitoring and anomaly handling",
+        "Agentic Trust Controls,RBM-06-Runtime enforcement and containment capability",
+        "Agentic Trust Controls,RBM-07-Telemetry review and SOC integration",
+        "Agentic Trust Controls,RII-04-Goal-integrity verification",
+        "Agentic Trust Controls,TUE-05-Circuit-breaker and kill-switch",
+        "ISO 27001:2022,A.5.10-Acceptable use of information and other associated assets",
+        "ISO 27001:2022,A.5.24-Information security incident management planning and preparation",
+        "ISO 27001:2022,A.8.16-Monitoring activities",
+        "ISO/IEC 42001:2023,A.6.2.6-AI system operation and monitoring",
+        "OWASP GenAI Agentic Top 10,ASI10-Rogue Agents"
+      ]
+    },
+    {
+      "description": [
+        {
+          "locale": "EN",
+          "summary": "Paseo is installed but EDAMAME does not fully protect it: attack-pattern detection or intent-divergence detection is off, no AI model adjudicates, or its transcript observer is paused. Paseo launches other coding agents: EDAMAME reads their sessions in each agent's own store, and only for the agents it supports.",
+          "title": "Paseo agent unsecured"
+        },
+        {
+          "locale": "FR",
+          "summary": "Paseo est installé mais EDAMAME ne le protège pas complètement : la détection des schémas d'attaque ou la détection de divergence d'intention est désactivée, aucun modèle d'IA n'arbitre, ou son observateur de transcripts est en pause. Paseo lance d'autres agents de code : EDAMAME lit leurs sessions dans le stockage propre à chaque agent, et seulement pour les agents pris en charge.",
+          "title": "Agent Paseo non sécurisé"
+        }
+      ],
+      "dimension": "applications",
+      "implementation": {
+        "class": "internal",
+        "education": [],
+        "elevation": "user",
+        "maxversion": 0,
+        "minversion": 3,
+        "system": "Linux",
+        "target": "unsecured_paseo"
+      },
+      "metrictype": "bool",
+      "name": "unsecured_paseo",
+      "remediation": {
+        "class": "internal",
+        "education": [
+          {
+            "class": "html",
+            "locale": "EN",
+            "target": "<p>Turn protection on in Security, connect an AI model &mdash; EDAMAME Portal or your own &mdash; in Config &gt; AI, and resume the EDAMAME transcript observer for this agent in Config &gt; Agents. Uninstall the agent if it is no longer in use.</p>"
+          },
+          {
+            "class": "html",
+            "locale": "FR",
+            "target": "<p>Activez la protection dans Sécurité, connectez un modèle d'IA &mdash; EDAMAME Portal ou le vôtre &mdash; dans Config &gt; IA, et réactivez l'observateur de transcripts EDAMAME pour cet agent dans Config &gt; Agents. Désinstallez l'agent si vous ne l'utilisez plus.</p>"
+          }
+        ],
+        "elevation": "",
+        "maxversion": 0,
+        "minversion": 3,
+        "system": "Linux",
+        "target": "agentic_ai_settings"
+      },
+      "rollback": {
+        "class": "internal",
+        "education": [
+          {
+            "class": "html",
+            "locale": "EN",
+            "target": "<p>Turn protection off in Security, disconnect the AI model in Config &gt; AI, or re-pause the EDAMAME transcript observer for this agent in Config &gt; Agents. The agent will keep running but its reasoning-plane intent will no longer be correlated with system telemetry.</p>"
+          },
+          {
+            "class": "html",
+            "locale": "FR",
+            "target": "<p>Désactivez la protection dans Sécurité, déconnectez le modèle d'IA dans Config &gt; IA, ou remettez en pause l'observateur de transcripts EDAMAME pour cet agent dans Config &gt; Agents. L'agent continuera de fonctionner mais son intention ne sera plus corrélée avec la télémétrie système.</p>"
+          }
+        ],
+        "elevation": "",
+        "maxversion": 0,
+        "minversion": 3,
+        "system": "Linux",
+        "target": "agentic_ai_settings"
+      },
+      "scope": "generic",
+      "severity": 2,
+      "tags": [
+        "AI Agent Posture",
+        "Agentic Trust Controls,GOV-02-Agent-specific incident response",
+        "Agentic Trust Controls,GOV-04-Acceptable use and shadow-agent policy",
+        "Agentic Trust Controls,RBM-01-Behavioral telemetry generation",
+        "Agentic Trust Controls,RBM-02-Behavioral drift detection",
+        "Agentic Trust Controls,RBM-05-Runtime monitoring and anomaly handling",
+        "Agentic Trust Controls,RBM-06-Runtime enforcement and containment capability",
+        "Agentic Trust Controls,RBM-07-Telemetry review and SOC integration",
+        "Agentic Trust Controls,RII-04-Goal-integrity verification",
+        "Agentic Trust Controls,TUE-05-Circuit-breaker and kill-switch",
+        "ISO 27001:2022,A.5.10-Acceptable use of information and other associated assets",
+        "ISO 27001:2022,A.5.24-Information security incident management planning and preparation",
+        "ISO 27001:2022,A.8.16-Monitoring activities",
+        "ISO/IEC 42001:2023,A.6.2.6-AI system operation and monitoring",
+        "OWASP GenAI Agentic Top 10,ASI10-Rogue Agents"
+      ]
+    },
+    {
+      "description": [
+        {
+          "locale": "EN",
+          "summary": "Pi is installed but EDAMAME does not fully protect it: attack-pattern detection or intent-divergence detection is off, no AI model adjudicates, or its transcript observer is paused. Reasoning-plane intent is not correlated with system telemetry, weakening agent posture.",
+          "title": "Pi agent unsecured"
+        },
+        {
+          "locale": "FR",
+          "summary": "Pi est installé mais EDAMAME ne le protège pas complètement : la détection des schémas d'attaque ou la détection de divergence d'intention est désactivée, aucun modèle d'IA n'arbitre, ou son observateur de transcripts est en pause. L'intention de l'agent n'est pas corrélée avec la télémétrie système et l'agent est moins protégé.",
+          "title": "Agent Pi non sécurisé"
+        }
+      ],
+      "dimension": "applications",
+      "implementation": {
+        "class": "internal",
+        "education": [],
+        "elevation": "user",
+        "maxversion": 0,
+        "minversion": 3,
+        "system": "Linux",
+        "target": "unsecured_pi"
+      },
+      "metrictype": "bool",
+      "name": "unsecured_pi",
+      "remediation": {
+        "class": "internal",
+        "education": [
+          {
+            "class": "html",
+            "locale": "EN",
+            "target": "<p>Turn protection on in Security, connect an AI model &mdash; EDAMAME Portal or your own &mdash; in Config &gt; AI, and resume the EDAMAME transcript observer for this agent in Config &gt; Agents. Uninstall the agent if it is no longer in use.</p>"
+          },
+          {
+            "class": "html",
+            "locale": "FR",
+            "target": "<p>Activez la protection dans Sécurité, connectez un modèle d'IA &mdash; EDAMAME Portal ou le vôtre &mdash; dans Config &gt; IA, et réactivez l'observateur de transcripts EDAMAME pour cet agent dans Config &gt; Agents. Désinstallez l'agent si vous ne l'utilisez plus.</p>"
+          }
+        ],
+        "elevation": "",
+        "maxversion": 0,
+        "minversion": 3,
+        "system": "Linux",
+        "target": "agentic_ai_settings"
+      },
+      "rollback": {
+        "class": "internal",
+        "education": [
+          {
+            "class": "html",
+            "locale": "EN",
+            "target": "<p>Turn protection off in Security, disconnect the AI model in Config &gt; AI, or re-pause the EDAMAME transcript observer for this agent in Config &gt; Agents. The agent will keep running but its reasoning-plane intent will no longer be correlated with system telemetry.</p>"
+          },
+          {
+            "class": "html",
+            "locale": "FR",
+            "target": "<p>Désactivez la protection dans Sécurité, déconnectez le modèle d'IA dans Config &gt; IA, ou remettez en pause l'observateur de transcripts EDAMAME pour cet agent dans Config &gt; Agents. L'agent continuera de fonctionner mais son intention ne sera plus corrélée avec la télémétrie système.</p>"
+          }
+        ],
+        "elevation": "",
+        "maxversion": 0,
+        "minversion": 3,
+        "system": "Linux",
+        "target": "agentic_ai_settings"
+      },
+      "scope": "generic",
+      "severity": 2,
+      "tags": [
+        "AI Agent Posture",
+        "Agentic Trust Controls,GOV-02-Agent-specific incident response",
+        "Agentic Trust Controls,GOV-04-Acceptable use and shadow-agent policy",
+        "Agentic Trust Controls,RBM-01-Behavioral telemetry generation",
+        "Agentic Trust Controls,RBM-02-Behavioral drift detection",
+        "Agentic Trust Controls,RBM-05-Runtime monitoring and anomaly handling",
+        "Agentic Trust Controls,RBM-06-Runtime enforcement and containment capability",
+        "Agentic Trust Controls,RBM-07-Telemetry review and SOC integration",
+        "Agentic Trust Controls,RII-04-Goal-integrity verification",
+        "Agentic Trust Controls,TUE-05-Circuit-breaker and kill-switch",
+        "ISO 27001:2022,A.5.10-Acceptable use of information and other associated assets",
+        "ISO 27001:2022,A.5.24-Information security incident management planning and preparation",
+        "ISO 27001:2022,A.8.16-Monitoring activities",
+        "ISO/IEC 42001:2023,A.6.2.6-AI system operation and monitoring",
+        "OWASP GenAI Agentic Top 10,ASI10-Rogue Agents"
+      ]
     }
   ],
   "name": "threat model Linux",
-  "signature": "3f3416776e5ef4ccf6b004352efcd6c76e5fa6ff10696204b3c1368bbcba062a"
+  "signature": "ad345ecbee061b90b6d988c87b6df2b08d5190c1c5b3ff89df8aa293b0a68a35"
 }
