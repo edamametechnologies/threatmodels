@@ -89,6 +89,7 @@ jobs:
           auto_whitelist_artifact_name: edamame-auto-whitelist-params-replay
           auto_remediate: true
           checkout: true
+          persist_credentials: false
           token: ${{ secrets.DEV_GITHUB_TOKEN }}
           wait_for_api: true
           wait_repository: edamametechnologies/edamame_core
@@ -101,7 +102,7 @@ jobs:
       # The pull request's merge commit and its first parent (the base), to
       # see what the merge changes; for a dispatch, the two refs given.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 2
           persist-credentials: false

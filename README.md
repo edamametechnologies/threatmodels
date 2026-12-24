@@ -227,8 +227,11 @@ Security threats are categorized along 5 key dimensions:
 | **System Services** | System configuration, service vulnerabilities, ... |
 
 > The `unsecured_cursor`, `unsecured_claude_code`, `unsecured_claude_desktop`,
-> `unsecured_openclaw`, `unsecured_codex` and `unsecured_hermes` threats track
-> AI agent posture: each is active when the named agent is discovered on the
+> `unsecured_openclaw`, `unsecured_codex`, `unsecured_hermes`,
+> `unsecured_cline`, `unsecured_paseo` and `unsecured_pi` threats track
+> AI agent posture (the last three on clients from 2.3.6; an earlier client
+> does not look for these agents and reads their threats as inactive): each
+> is active when the named agent is discovered on the
 > host (its transcript root is on disk) AND EDAMAME does not fully protect it:
 > attack-pattern detection or intent-divergence detection is off, no AI model
 > adjudicates, or its EDAMAME-side transcript observer is paused (clients

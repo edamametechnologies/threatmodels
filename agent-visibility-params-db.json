@@ -12,6 +12,7 @@
         "claudedesktop",
         "claude-desktop"
       ],
+      "cline": [],
       "codex": [
         "codex"
       ],
@@ -19,7 +20,9 @@
         "cursor"
       ],
       "hermes": [],
-      "openclaw": []
+      "openclaw": [],
+      "paseo": [],
+      "pi": []
     },
     "default_permission_mode_rank": 3,
     "linux_confinement_directories": [
@@ -282,6 +285,323 @@
       "bat"
     ]
   },
+  "agent_identity_paths": {
+    "lineage_needles": [
+      {
+        "agent_type": "cline",
+        "needle": "saoudrizwan.claude-dev",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_desktop",
+        "needle": "claude_desktop",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_desktop",
+        "needle": "claude desktop",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_desktop",
+        "needle": "claude.app",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_code",
+        "needle": "anthropic.claude-code",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_desktop",
+        "needle": "anthropic.claude",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_code",
+        "needle": "claude-code",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_code",
+        "needle": "claude_code",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_code",
+        "needle": "claudecode",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_code",
+        "needle": "@anthropic-ai/claude-code",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_code",
+        "needle": ".claude/",
+        "with_store": false
+      },
+      {
+        "agent_type": "claude_code",
+        "needle": "/.claude",
+        "with_store": false
+      },
+      {
+        "agent_type": "cursor",
+        "needle": "cursor_edamame",
+        "with_store": false
+      },
+      {
+        "agent_type": "cursor",
+        "needle": ".cursor",
+        "with_store": false
+      },
+      {
+        "agent_type": "cursor",
+        "needle": "cursor.app",
+        "with_store": false
+      },
+      {
+        "agent_type": "cursor",
+        "needle": "/cursor",
+        "with_store": false
+      },
+      {
+        "agent_type": "cursor",
+        "needle": "cursor-",
+        "with_store": false
+      },
+      {
+        "agent_type": "openclaw",
+        "needle": "openclaw",
+        "with_store": false
+      },
+      {
+        "agent_type": "openclaw",
+        "needle": ".openclaw",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "codex.app",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "com.openai.codex",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "codex (service)",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "codex (renderer)",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "codex app-server",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": ".codex",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "codex-cli",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "openai-codex",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "/@openai/codex",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "\\@openai\\codex",
+        "with_store": false
+      },
+      {
+        "agent_type": "codex",
+        "needle": "image:codex",
+        "with_store": true
+      },
+      {
+        "agent_type": "hermes",
+        "needle": ".hermes",
+        "with_store": false
+      },
+      {
+        "agent_type": "hermes",
+        "needle": "hermes-agent",
+        "with_store": false
+      },
+      {
+        "agent_type": "cline",
+        "needle": "node_modules/cline/",
+        "with_store": false
+      },
+      {
+        "agent_type": "cline",
+        "needle": "node_modules\\cline\\",
+        "with_store": false
+      },
+      {
+        "agent_type": "cline",
+        "needle": "/@cline/",
+        "with_store": false
+      },
+      {
+        "agent_type": "cline",
+        "needle": "\\@cline\\",
+        "with_store": false
+      },
+      {
+        "agent_type": "cline",
+        "needle": "/.cline/",
+        "with_store": false
+      },
+      {
+        "agent_type": "cline",
+        "needle": "\\.cline\\",
+        "with_store": false
+      },
+      {
+        "agent_type": "pi",
+        "needle": "pi-coding-agent",
+        "with_store": false
+      },
+      {
+        "agent_type": "pi",
+        "needle": "/.pi/agent/",
+        "with_store": false
+      },
+      {
+        "agent_type": "pi",
+        "needle": "\\.pi\\agent\\",
+        "with_store": false
+      },
+      {
+        "agent_type": "pi",
+        "needle": "title:pi",
+        "with_store": true
+      },
+      {
+        "agent_type": "pi",
+        "needle": "title:pi-rpc",
+        "with_store": true
+      },
+      {
+        "agent_type": "pi",
+        "needle": "image:pi",
+        "with_store": true
+      },
+      {
+        "agent_type": "pi",
+        "needle": "script:bin/pi",
+        "with_store": true
+      },
+      {
+        "agent_type": "pi",
+        "needle": "script:.bin/pi",
+        "with_store": true
+      },
+      {
+        "agent_type": "paseo",
+        "needle": "/paseo.app/",
+        "with_store": false
+      },
+      {
+        "agent_type": "paseo",
+        "needle": "sh.paseo.desktop",
+        "with_store": false
+      },
+      {
+        "agent_type": "paseo",
+        "needle": "/@getpaseo/",
+        "with_store": false
+      },
+      {
+        "agent_type": "paseo",
+        "needle": "\\@getpaseo\\",
+        "with_store": false
+      },
+      {
+        "agent_type": "paseo",
+        "needle": "/.paseo/",
+        "with_store": false
+      },
+      {
+        "agent_type": "paseo",
+        "needle": "\\.paseo\\",
+        "with_store": false
+      },
+      {
+        "agent_type": "paseo",
+        "needle": "title:paseo daemon",
+        "with_store": true
+      },
+      {
+        "agent_type": "paseo",
+        "needle": "title:paseo supervisor",
+        "with_store": true
+      },
+      {
+        "agent_type": "paseo",
+        "needle": "title:paseo voice",
+        "with_store": true
+      }
+    ],
+    "scope_lineage_paths": {
+      "cline": [
+        "*/cline",
+        "*/bin/.cline",
+        "*/node_modules/cline/*",
+        "*/node_modules/@cline/*",
+        "*\\cline.exe",
+        "*\\cline.cmd"
+      ],
+      "pi": [
+        "*/node_modules/@earendil-works/pi-coding-agent/*",
+        "*/node_modules/@mariozechner/pi-coding-agent/*",
+        "*/.pi/agent/*"
+      ]
+    },
+    "scope_parent_paths": {
+      "cline": [
+        "*/cline",
+        "*/bin/.cline",
+        "*/node_modules/cline/*",
+        "*/node_modules/@cline/*",
+        "*/node",
+        "*\\cline.exe",
+        "*\\cline.cmd",
+        "*\\node.exe"
+      ],
+      "pi": [
+        "*/node_modules/@earendil-works/pi-coding-agent/*",
+        "*/node_modules/@mariozechner/pi-coding-agent/*",
+        "*/.pi/agent/*",
+        "*/node",
+        "*\\node.exe"
+      ]
+    },
+    "title_runtimes": [
+      "bun",
+      "node"
+    ]
+  },
   "agent_llm_traffic": {
     "claude_code": {
       "llm_hosts": [
@@ -315,6 +635,26 @@
       "provider_endpoints": [
         "api.anthropic.com:443",
         "api.openai.com:443"
+      ]
+    },
+    "cline": {
+      "llm_hosts": [
+        "cline.bot:443",
+        "api.cline.bot:443",
+        "api.anthropic.com:443",
+        "api.openai.com:443",
+        "openrouter.ai:443",
+        "ai-gateway.vercel.sh:443",
+        "generativelanguage.googleapis.com:443",
+        "asn:ANTHROPIC"
+      ],
+      "provider_endpoints": [
+        "api.cline.bot:443",
+        "api.anthropic.com:443",
+        "api.openai.com:443",
+        "openrouter.ai:443",
+        "ai-gateway.vercel.sh:443",
+        "generativelanguage.googleapis.com:443"
       ]
     },
     "codex": {
@@ -384,6 +724,72 @@
       "provider_endpoints": [
         "api.anthropic.com:443",
         "api.openai.com:443"
+      ]
+    },
+    "paseo": {
+      "llm_hosts": [
+        "api.anthropic.com:443",
+        "api.openai.com:443",
+        "api.githubcopilot.com:443",
+        "openrouter.ai:443",
+        "opencode.ai:443",
+        "asn:ANTHROPIC"
+      ],
+      "provider_endpoints": [
+        "api.anthropic.com:443",
+        "api.openai.com:443",
+        "api.githubcopilot.com:443",
+        "openrouter.ai:443",
+        "opencode.ai:443"
+      ]
+    },
+    "pi": {
+      "llm_hosts": [
+        "pi.dev:443",
+        "radius.pi.dev:443",
+        "chatgpt.com:443",
+        "api.anthropic.com:443",
+        "api.openai.com:443",
+        "openrouter.ai:443",
+        "api.individual.githubcopilot.com:443",
+        "generativelanguage.googleapis.com:443",
+        "api.mistral.ai:443",
+        "api.groq.com:443",
+        "api.x.ai:443",
+        "api.deepseek.com:443",
+        "api.cerebras.ai:443",
+        "api.fireworks.ai:443",
+        "api.together.ai:443",
+        "router.huggingface.co:443",
+        "integrate.api.nvidia.com:443",
+        "api.z.ai:443",
+        "api.kimi.com:443",
+        "api.moonshot.ai:443",
+        "api.minimax.io:443",
+        "ai-gateway.vercel.sh:443",
+        "asn:ANTHROPIC"
+      ],
+      "provider_endpoints": [
+        "radius.pi.dev:443",
+        "api.anthropic.com:443",
+        "api.openai.com:443",
+        "openrouter.ai:443",
+        "api.individual.githubcopilot.com:443",
+        "generativelanguage.googleapis.com:443",
+        "api.mistral.ai:443",
+        "api.groq.com:443",
+        "api.x.ai:443",
+        "api.deepseek.com:443",
+        "api.cerebras.ai:443",
+        "api.fireworks.ai:443",
+        "api.together.ai:443",
+        "router.huggingface.co:443",
+        "integrate.api.nvidia.com:443",
+        "api.z.ai:443",
+        "api.kimi.com:443",
+        "api.moonshot.ai:443",
+        "api.minimax.io:443",
+        "ai-gateway.vercel.sh:443"
       ]
     }
   },
@@ -615,7 +1021,7 @@
       "title": "Investigate prompt-injection bait"
     }
   ],
-  "date": "November 23th 2026",
+  "date": "December 23th 2026",
   "delegation_markers": {
     "spawn_goal_keys": [
       "description",
@@ -1047,6 +1453,10 @@
       {
         "directory": "hooks",
         "kind": "hook"
+      },
+      {
+        "directory": "workflows",
+        "kind": "command"
       }
     ],
     "artifact_extensions": [
@@ -1085,14 +1495,19 @@
       "rules.md",
       "instructions.md",
       "memory.md",
-      ".cursorrules"
+      ".cursorrules",
+      "agents.override.md",
+      "system.md",
+      "append_system.md"
     ],
     "toplevel_rule_extensions": [
       "mdc"
     ],
     "workspace_config_directories": [
       ".cursor",
-      ".claude"
+      ".claude",
+      ".cline",
+      ".pi"
     ],
     "workspace_subdirectories": [
       {
@@ -1114,6 +1529,10 @@
       {
         "directory": "subagents",
         "kind": "subagent"
+      },
+      {
+        "directory": ".clinerules",
+        "kind": "rule"
       }
     ],
     "workspace_toplevel_files": [
@@ -1140,6 +1559,10 @@
       {
         "kind": "instruction",
         "path": ".github/copilot-instructions.md"
+      },
+      {
+        "kind": "instruction",
+        "path": ".clinerules"
       }
     ]
   },
@@ -1492,7 +1915,7 @@
       "per_marker": false
     }
   ],
-  "signature": "1769d2063ced79f586aa1aa2f6e5f1bb553dbeb3cd9f024b8121f83cbd182dea",
+  "signature": "33580ade527ee9b42380986c9f8df20d6b25c3cc433affd17811f51ba86f679d",
   "transcript_capture": {
     "creation_reorder_ms": 1000,
     "creation_time_slack_ms": 2000,
@@ -1856,12 +2279,15 @@
     "agent_cli_package_markers": [
       "@anthropic-ai/claude-code",
       "@openai/codex",
-      "/claude-code/"
+      "/claude-code/",
+      "@earendil-works/pi-coding-agent",
+      "@mariozechner/pi-coding-agent"
     ],
     "agent_cli_programs": [
       "claude",
       "codex",
-      "cursor-agent"
+      "cursor-agent",
+      "cline"
     ],
     "agent_cli_subcommands": [
       {
@@ -1872,10 +2298,13 @@
     "agent_labels": {
       "claude_code": "Claude Code",
       "claude_desktop": "Claude Desktop",
+      "cline": "Cline",
       "codex": "Codex",
       "cursor": "Cursor",
       "hermes": "Hermes",
-      "openclaw": "OpenClaw"
+      "openclaw": "OpenClaw",
+      "paseo": "Paseo",
+      "pi": "Pi"
     },
     "background_flag_keys": [
       "run_in_background",

@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "note": "Findings per file and code (ci/lint_ratchet.py). Lower them with: python3 ci/lint_ratchet.py update",
+  "severity": "warning",
+  "shellcheck_version": "0.11.0",
+  "actionlint_version": "1.7.12",
+  "shellcheck_total": 3,
+  "shellcheck": {
+    "threat model Linux/no EPP/implementation.sh": {
+      "SC2148": 1
+    },
+    "threat model Linux/no password manager/implementation.sh": {
+      "SC2088": 1,
+      "SC3043": 1
+    }
+  },
+  "actionlint_total": 0,
+  "actionlint": {}
+}

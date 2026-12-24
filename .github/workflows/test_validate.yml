@@ -11,8 +11,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-# Write permissions are required to upload the release asset.
-permissions: write-all
+# Validation reads the repository and writes nothing.
+permissions:
+  contents: read
 
 jobs:
  validate:
@@ -28,11 +29,26 @@ jobs:
          edamame_pin: ${{ secrets.EDAMAME_POSTURE_PIN }}
          edamame_id: ${{ github.run_id }}
          checkout: true
+         persist_credentials: false
 
      - name: Setup Python
-       uses: actions/setup-python@v3.1.4
+       uses: actions/setup-python@3542bca2639a428e1796aaa6a2ffef0c0f575566 # v3.1.4
        with:
          python-version: '3.11'
+
+     # Every continue-on-error carries a `# soft: <class>, <reason>` line
+     # (diagnostic, judged-elsewhere or matrix-experimental); a
+     # judged-elsewhere step needs a later step or job that fails on its
+     # outcome. A gate made soft without one looks green when it failed.
+     - name: Check soft (continue-on-error) steps
+       run: |
+         python -m unittest discover -s ci -p 'test_soft_step_lint.py'
+         python ci/soft_step_lint.py
+
+     # The steps that give a job the private-crate token, run offline as
+     # GitHub runs them, and a lint: a secret does not go on a command line.
+     - name: Check the git credential steps
+       run: bash ci/test_git_credentials_steps.sh
 
      - name: Install dependencies
        run: pip install -r requirements.txt
@@ -72,6 +88,24 @@ jobs:
            echo "EOF" >> $GITHUB_OUTPUT
            exit 1
          fi
+
+     - name: Validate shared-infrastructure owners
+       id: validate_shared_infrastructure
+       run: |
+         echo "Validating shared-infrastructure owners"
+         set -o pipefail
+         if ! python3 src/publish/validate-models.py shared-infrastructure-db.json 2>&1 | tee validate_shared_infrastructure_output.txt; then
+           echo "Validation Failed!"
+           echo "error_message_shared_infrastructure<<EOF" >> $GITHUB_OUTPUT
+           head -n 10 validate_shared_infrastructure_output.txt >> $GITHUB_OUTPUT
+           echo "EOF" >> $GITHUB_OUTPUT
+           exit 1
+         fi
+
+     # The owner keyword rule clients read: each refused and each accepted
+     # form, and the command on re-signed copies of the published file.
+     - name: Test the shared-infrastructure owner validator
+       run: python3 src/publish/test_validate_shared_infrastructure.py
 
      - name: Validate blacklists
        id: validate_blacklist
@@ -135,7 +169,7 @@ jobs:
    name: Slack alert
    needs: [validate]
    if: always() && github.event_name != 'pull_request'
-   uses: edamametechnologies/.github/.github/workflows/slack-notify.yml@main
+   uses: edamametechnologies/.github/.github/workflows/slack-notify.yml@24e8d74517ab68d1b7fc794340da06c92831fe90 # main
    with:
      results: ${{ toJSON(needs) }}
    secrets:

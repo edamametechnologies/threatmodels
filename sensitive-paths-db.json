@@ -57,7 +57,19 @@
     "/.claude/.credentials.json",
     "/.codex/auth.json",
     "/.config/1password/",
-    "/.config/bitwarden/"
+    "/.config/bitwarden/",
+    "/.cline/data/secrets.json",
+    "/.cline/data/settings/providers.json$",
+    "/.cline/data/settings/cline_mcp_settings.json$",
+    "/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json$",
+    "/.paseo/local-credential",
+    "/.paseo/daemon-keypair.json",
+    "/.paseo/client-keypair.json",
+    "/.paseo/hub-credentials.json",
+    "/.paseo/hub-relationship.json",
+    "/.paseo/hosts.json",
+    "/.pi/agent/auth.json",
+    "/.pi/agent/mcp-auth.json"
   ],
   "credential_opens": {
     "cold_files": [
@@ -69,7 +81,11 @@
       "/.npmrc",
       "/.codex/auth.json",
       "/.claude/.credentials.json",
-      "/.vault-token"
+      "/.vault-token",
+      "/.cline/data/secrets.json",
+      "/.cline/data/settings/providers.json",
+      "/.pi/agent/auth.json",
+      "/.pi/agent/mcp-auth.json"
     ],
     "cold_labels": [
       "aws",
@@ -100,7 +116,7 @@
     "open_ttl_secs": 900,
     "windows_profile_marker": "\\users\\"
   },
-  "date": "October 17th 2026",
+  "date": "December 23th 2026",
   "fim_excluded_path_patterns": [
     "/target/debug/",
     "/target/release/",
@@ -213,6 +229,12 @@
       "/.claude/",
       "/.claude.json"
     ],
+    "cline": [
+      "/.cline/data/secrets.json",
+      "/.cline/data/settings/providers.json$",
+      "/.cline/data/settings/cline_mcp_settings.json$",
+      "/globalstorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json$"
+    ],
     "cloud_storage": [
       "/.config/rclone/",
       "/appdata/roaming/rclone/"
@@ -324,11 +346,23 @@
       "/.nuget/nuget/nuget.config",
       "/appdata/roaming/nuget/nuget.config"
     ],
+    "paseo": [
+      "/.paseo/local-credential",
+      "/.paseo/daemon-keypair.json",
+      "/.paseo/client-keypair.json",
+      "/.paseo/hub-credentials.json",
+      "/.paseo/hub-relationship.json",
+      "/.paseo/hosts.json"
+    ],
     "password_manager": [
       "/.config/op/",
       "/appdata/local/op/",
       "/.config/1password/",
       "/.config/bitwarden/"
+    ],
+    "pi": [
+      "/.pi/agent/auth.json",
+      "/.pi/agent/mcp-auth.json"
     ],
     "ssh": [
       "/.ssh/",
@@ -399,7 +433,7 @@
       "/AppData/Roaming/containers/auth.json"
     ]
   },
-  "signature": "8684da7fcb4ede6c63d6e00d5d25a500e1bd04477f29376118626a9012e98481",
+  "signature": "958fd199f488fc4a8cb81178b551b0512ba3caff1b7dabd33a4205445fe50237",
   "watch_roots": {
     "common_home_relative": [
       ".ssh",

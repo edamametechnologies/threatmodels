@@ -10,6 +10,9 @@ on:
       - 'dev'
       - 'main'
 
+permissions:
+  contents: read
+
 jobs:
   tests-native:
     # Stabilize the matrix job name so that required-status-check contexts
@@ -50,23 +53,27 @@ jobs:
             name: ubuntu-aarch64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           path: threatmodels
 
       - name: Checkout edamame_foundation
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           repository: edamametechnologies/edamame_foundation
           path: edamame_foundation
 
       - name: Setup Python
-        uses: actions/setup-python@v3.1.4
+        uses: actions/setup-python@3542bca2639a428e1796aaa6a2ffef0c0f575566 # v3.1.4
         with:
           python-version: '3.11'
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
 
       - name: Install protoc (macOS)
         if: matrix.os == 'macos'
@@ -170,7 +177,7 @@ jobs:
 
       - name: Upload report artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: report-${{ matrix.name }}
           path: threatmodels/report-results.txt
@@ -178,7 +185,7 @@ jobs:
       # The last line names the target that was running when the step stopped.
       - name: Upload test progress
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-progress-${{ matrix.name }}
           path: threatmodels/test-progress.log
@@ -225,11 +232,13 @@ jobs:
       # edamame_posture release_apks.yml. (Observed 2026-09-03: 2 consecutive
       # alpine-x86_64 failures blocking a threatmodels PR merge.)
       - name: Fetch apk.static (retry + dl-cdn fallback)
+        env:
+          MATRIX_ARCH: ${{ matrix.arch }}
         id: apk_static
         shell: bash
         run: |
           set -euo pipefail
-          ARCH="${{ matrix.arch }}"
+          ARCH="${MATRIX_ARCH}"
           if [[ "$ARCH" == x86* ]]; then
             PIN_SHA=bdd044e0fd6cc388c5e571e1093efa5f35f7767cc5aa338b0a2576a429009a62
           else
@@ -259,7 +268,7 @@ jobs:
           echo "url=${URL}#!sha256!${SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Alpine Linux
-        uses: jirutka/setup-alpine@v1
+        uses: jirutka/setup-alpine@ae3b3ddba35054804fc4a3507b519fa7e8152050 # v1.4.1
         with:
           # Pin the Alpine release so the bundled Python stays on a version
           # that has prebuilt musllinux wheels for our pinned deps. The
@@ -298,11 +307,14 @@ jobs:
 
       # Manual checkout in Alpine VM
       - name: Manual checkout
+        env:
+          # A pull request's branch name is the author's text: never shell syntax.
+          CHECKOUT_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           mkdir temp
           cd temp
-          git clone https://github.com/${{ github.repository }}.git .
-          git checkout "${{ github.head_ref || github.ref_name }}"
+          git clone "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git checkout "$CHECKOUT_REF"
           # Rename folder to match structure expected by scripts
           mkdir -p threatmodels
           mv * threatmodels/ 2>/dev/null || true
@@ -353,7 +365,7 @@ jobs:
 
       - name: Upload report artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: report-${{ matrix.name }}
           path: temp/threatmodels/report-results.txt
@@ -366,11 +378,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Download all reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: report-*
           path: reports
           merge-multiple: false
+        # soft: diagnostic, reports for the Slack summary
         continue-on-error: true
 
       - id: assemble_reports
@@ -415,7 +428,7 @@ jobs:
     name: Slack alert
     needs: [tests-native, tests-alpine, slack]
     if: always() && github.event_name != 'pull_request'
-    uses: edamametechnologies/.github/.github/workflows/slack-notify.yml@main
+    uses: edamametechnologies/.github/.github/workflows/slack-notify.yml@24e8d74517ab68d1b7fc794340da06c92831fe90 # main
     with:
       results: ${{ toJSON(needs) }}
     secrets:

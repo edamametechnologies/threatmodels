@@ -1863,8 +1863,10 @@ def validate_sensitive_paths(filename: str) -> None:
             raise ValueError(
                 f"credential_opens.cold_files[{i}] must be a lowercase home-relative file path; got '{path}'"
             )
+        # A pattern is a part of the path, or its end when it ends with `$`.
         owners = [label for label, patterns in data['labels'].items()
-                  if any(p.lower() in path for p in patterns)]
+                  if any(path.endswith(p[:-1].lower()) if p.endswith('$') else p.lower() in path
+                         for p in patterns)]
         if not owners:
             raise ValueError(f"credential_opens.cold_files[{i}] is in no catalog label: '{path}'")
         if any(label in cold for label in owners):
@@ -2533,6 +2535,15 @@ def validate_cve_detection_params(filename: str) -> None:
         'mcp_endpoint_risk',
         'declared_confinement_mismatch',
     }
+    # Cross-engine flags whose weight stays 0.0: one is calibrated only
+    # together with a core release made for it (edamame_core,
+    # MODEL_DEPENDENT_BUS_FLAGS).
+    zero_weight_evidence_keys = {
+        'divergence_prohibition_on_session',
+        'declared_confinement_mismatch',
+        'transcript_prompt_injection_hit',
+        'transcript_secret_exposure_hit',
+    }
     required_checks = {
         'credential_harvest',
         'token_exfiltration',
@@ -2910,6 +2921,11 @@ def validate_cve_detection_params(filename: str) -> None:
             if not -1000.0 <= float(weight) <= 1000.0:
                 raise ValueError(
                     f"{key_name}['{weight_key}'] must be within [-1000, 1000]"
+                )
+            if weight_key in zero_weight_evidence_keys and float(weight) != 0.0:
+                raise ValueError(
+                    f"{key_name}['{weight_key}'] must be 0.0: it is calibrated only "
+                    "together with a core release made for it"
                 )
 
     def validate_credential_native_services(value, key_name: str, cloud_providers) -> None:
@@ -3699,9 +3715,7 @@ def validate_cve_detection_params(filename: str) -> None:
                         if _signers_overlap(signer, signed):
                             raise ValueError(
                                 f"'{labelled}' is signed as the agent '{agent}', which is no host agent")
-                # Each row is admitted on its confirmed identity: the signer of
-                # a host agent, and that agent's runtime switches read absent.
-                # A signer no host agent lists is never confirmed.
+                # Each row carries the signer of a host agent.
                 if not any(
                         signed['team_id'] == signer['team_id']
                         and _signer_covers(signer, signed['signing_id'])
@@ -3709,7 +3723,7 @@ def validate_cve_detection_params(filename: str) -> None:
                         for signer in data['agent_code_signers'].get(agent, [])):
                     raise ValueError(
                         f"'{labelled}' must be signed as a host agent "
-                        f"({sorted(host_agents)}): no other signer is ever confirmed")
+                        f"({sorted(host_agents)})")
         folded = [(entry['image'].lower(), entry['team_id'], entry['signing_id']) for entry in entries]
         if len(set(folded)) != len(folded):
             raise ValueError(f"'{where}' must not repeat a host")
@@ -4111,21 +4125,14 @@ def validate_cve_detection_params(filename: str) -> None:
             flat_signers.append((agent, signer))
     # Runtime switches per agent: exactly the agents of agent_process_names,
     # each a list of environment variable names, none repeated for an agent.
-    # A switch of an agent no signer is published for decides nothing: such
-    # an agent is never confirmed nor refuted by its signer. A switch present
-    # in a process's environment refutes the agent, so a name is accepted
-    # only from the list below: the variables known to make a runtime execute
-    # code it is given (a preload, a module required at start, a script run
-    # as Node, an inspector, a configuration file naming a preload, a
-    # library inserted at load). A name the system or a session sets for
-    # every process would refute every genuine agent, and no list of those
-    # is complete; a new switch takes a reviewed change of this list.
+    # A name is accepted only from the list below: the variables known to make
+    # a runtime execute code it is given (a preload, a module required at
+    # start, a script run as Node, an inspector, a configuration file naming a
+    # preload, a library inserted at load). A new switch takes a reviewed
+    # change of this list.
     #
     # The lists change only with a client release, never as a params-only
-    # update: a running client reads each process's environment once, for
-    # the names in force then, so a name added later leaves every process
-    # read before it unread for that name until it executes again, and an
-    # unread environment confirms no agent.
+    # update.
     code_loading_switches = {
         'BUN_OPTIONS', 'BUN_BE_BUN', 'BUN_CONFIG_FILE', 'BUN_INSPECT',
         'BUN_INSPECT_CONNECT_TO', 'BUN_INSPECT_PRELOAD', 'DYLD_INSERT_LIBRARIES',
@@ -4432,7 +4439,7 @@ def validate_cve_detection_params(filename: str) -> None:
         'executable_extensions', 'executable_hash_max_bytes',
         'executable_hash_looks', 'executable_hash_look_interval_ms',
         'executable_hash_read_slack_ms', 'os_program_roots',
-        'parent_fetch_max_age_secs',
+        'parent_fetch_max_age_secs', 'engine_copy_max_patched_bytes',
     })
     if not burn['staging_directories']:
         raise ValueError("wix_burn_layout['staging_directories'] must be non-empty")
@@ -4528,6 +4535,18 @@ def validate_cve_detection_params(filename: str) -> None:
         raise ValueError(
             "wix_burn_layout['parent_fetch_max_age_secs'] must be an integer between 1 and 600; "
             f"got {fetch_age!r}"
+        )
+    # Since 2.3.6: a program in an engine directory is read as the writer's
+    # copy of its own engine when the file monitor found it to be that copy,
+    # derived byte for byte from the writer's image, with at most this many
+    # bytes rewritten (a WiX Burn bundle restores its engine's checksum and
+    # signature fields in the copy: 24 bytes at most, the published value).
+    # An upper bound on top of the exact rule: a few dozen bytes, never more.
+    patched = burn['engine_copy_max_patched_bytes']
+    if isinstance(patched, bool) or not isinstance(patched, int) or not 0 <= patched <= 64:
+        raise ValueError(
+            "wix_burn_layout['engine_copy_max_patched_bytes'] must be an integer between 0 and 64; "
+            f"got {patched!r}"
         )
     # The OS's own program directories, from the root of a drive: a program
     # below one is never a bundle or its engine. Each is a directory below
@@ -4957,6 +4976,11 @@ def validate_agent_visibility_params(filename: str) -> None:
         # Per agent type, what on its harness's command line says print
         # (non-interactive) mode: options and subcommands (2.3.3).
         'print_mode_markers',
+        # The names and paths that tell which agent a process belongs to on
+        # the visibility and intent planes: the needles of a process's
+        # lineage text, in order, and per agent type the images its sessions
+        # are scoped to (2.3.6).
+        'agent_identity_paths',
     }
 
     def validate_string_list(value, key_name: str) -> None:
@@ -5735,7 +5759,8 @@ def validate_agent_visibility_params(filename: str) -> None:
         # wildcard, no shared cloud suffix the agent's tools could also
         # reach (amazonaws.com, googleapis.com stay in llm_hosts only).
         required_agents = {
-            'claude_code', 'claude_desktop', 'codex', 'cursor', 'hermes', 'openclaw',
+            'claude_code', 'claude_desktop', 'cline', 'codex', 'cursor', 'hermes', 'openclaw',
+            'paseo', 'pi',
         }
         if not isinstance(value, dict):
             raise ValueError(f"'{key_name}' must be a dict")
@@ -5785,6 +5810,107 @@ def validate_agent_visibility_params(filename: str) -> None:
                 # the parser already declares as the agent's model traffic.
                 if endpoint not in hosts:
                     raise ValueError(f"{where}['provider_endpoints']: '{endpoint}' is not in llm_hosts")
+
+    def validate_agent_identity_paths(value, key_name: str, agents) -> None:
+        # Which agent a process belongs to, by name and path
+        # (edamame_foundation::agent_subprocess and the transcript adapters):
+        # - `lineage_needles`: lower-case texts searched in order in the
+        #   lower-cased paths, names and command line of a process and its
+        #   ancestors, the first found naming the agent. A needle matches
+        #   inside any text, so it is long, or carries a separator: never a
+        #   short bare word (`pi`, `cline`) that an unrelated name holds
+        #   (`pip`, `raspberry-pi`, `decline`). A needle after another
+        #   agent's needle that it contains could never be reached. A needle
+        #   written `title:<text>`, `image:<name>` or `script:<dir>/<name>` is
+        #   compared whole, with the title a runtime's program gave itself,
+        #   the program's file name, or the script a runtime runs; that is
+        #   anyone's name, so it carries `with_store`: it counts only on a
+        #   host that has the agent's own store;
+        # - `title_runtimes`: the runtimes whose programs replace their
+        #   command line with a title;
+        # - `scope_parent_paths` / `scope_lineage_paths`: per agent type, the
+        #   globs of the images its sessions are scoped to. A pattern without
+        #   a wildcard matches as a substring, so every one starts with `*`
+        #   and a separator, and names at least three letters. The lineage
+        #   patterns are among the parent patterns and name no interpreter:
+        #   one there would own the traffic of every program that runs on it.
+        expected = {'lineage_needles', 'title_runtimes', 'scope_parent_paths', 'scope_lineage_paths'}
+        if not isinstance(value, dict) or set(value.keys()) != expected:
+            raise ValueError(f"'{key_name}' must be a dict of {sorted(expected)}")
+        needles = value['lineage_needles']
+        where = f"{key_name}['lineage_needles']"
+        if not isinstance(needles, list) or not needles:
+            raise ValueError(f"{where} must be a non-empty list")
+        interpreters = {'node', 'bun', 'deno', 'python', 'python3', 'npx', 'uv', 'uvx', 'bash', 'sh', 'zsh'}
+        seen = []
+        for i, entry in enumerate(needles):
+            if not isinstance(entry, dict) or set(entry.keys()) != {'needle', 'agent_type', 'with_store'}:
+                raise ValueError(f"{where}[{i}] must be {{needle, agent_type, with_store}}")
+            needle, agent = entry['needle'], entry['agent_type']
+            if not isinstance(entry['with_store'], bool):
+                raise ValueError(f"{where}[{i}]: with_store must be true or false")
+            if agent not in agents:
+                raise ValueError(f"{where}[{i}]: '{agent}' is not an agent of agent_llm_traffic")
+            if not isinstance(needle, str) or needle != needle.lower() or needle != needle.strip():
+                raise ValueError(f"{where}[{i}]: {needle!r} must be lower case, without outer spaces")
+            mark, _, named = needle.partition(':')
+            if mark in ('title', 'image', 'script'):
+                if not named or named != named.strip() or not entry['with_store']:
+                    raise ValueError(
+                        f"{where}[{i}]: '{needle}' must hold a name and count with the agent's store only")
+                if mark == 'script':
+                    # npm's link to a package's program, and no other place.
+                    directory, _, named = named.partition('/')
+                    if directory not in ('bin', '.bin'):
+                        raise ValueError(f"{where}[{i}]: '{needle}' must name a script of bin/ or .bin/")
+                if not named or named in interpreters or named.endswith('.exe') or re.search(r'[/\\]', named):
+                    raise ValueError(f"{where}[{i}]: '{needle}' must be an agent's own name, without a path")
+                if needle in (earlier for earlier, _ in seen):
+                    raise ValueError(f"{where}[{i}]: '{needle}' is listed twice")
+                seen.append((needle, agent))
+                continue
+            if len(needle) < 6 or (needle.isalnum() and len(needle) < 8):
+                raise ValueError(
+                    f"{where}[{i}]: '{needle}' is too short a text to name one agent only")
+            for earlier, owner in seen:
+                if earlier == needle:
+                    raise ValueError(f"{where}[{i}]: '{needle}' is listed twice")
+                if owner != agent and earlier in needle:
+                    raise ValueError(
+                        f"{where}[{i}]: '{needle}' ({agent}) is never reached behind "
+                        f"'{earlier}' ({owner})")
+            seen.append((needle, agent))
+        runtimes = value['title_runtimes']
+        validate_string_list(runtimes, f"{key_name}['title_runtimes']")
+        if not runtimes or not set(runtimes) <= {'node', 'bun', 'deno'} or len(set(runtimes)) != len(runtimes):
+            raise ValueError(f"{key_name}['title_runtimes'] must name JavaScript runtimes, each once")
+        for sub in ('scope_parent_paths', 'scope_lineage_paths'):
+            lists = value[sub]
+            if not isinstance(lists, dict):
+                raise ValueError(f"{key_name}['{sub}'] must be a dict")
+            for agent, patterns in lists.items():
+                where = f"{key_name}['{sub}']['{agent}']"
+                if agent not in agents:
+                    raise ValueError(f"{where}: not an agent of agent_llm_traffic")
+                validate_string_list(patterns, where)
+                if not patterns or len(set(patterns)) != len(patterns):
+                    raise ValueError(f"{where} must be non-empty, without repeats")
+                for pattern in patterns:
+                    if not re.match(r'\*[/\\]', pattern) or len(re.findall(r'[A-Za-z]', pattern)) < 3:
+                        raise ValueError(
+                            f"{where}: '{pattern}' must start with '*/' or '*\\' and name at least "
+                            "three letters")
+                    image = re.split(r'[/\\]', pattern)[-1].lower().removesuffix('.exe')
+                    if sub == 'scope_lineage_paths' and image in interpreters:
+                        raise ValueError(f"{where}: '{pattern}' is an interpreter, not the agent")
+        if set(value['scope_parent_paths']) != set(value['scope_lineage_paths']):
+            raise ValueError(f"{key_name}: the two scope lists must name the same agents")
+        for agent, patterns in value['scope_lineage_paths'].items():
+            extra = set(patterns) - set(value['scope_parent_paths'][agent])
+            if extra:
+                raise ValueError(
+                    f"{key_name}['scope_lineage_paths']['{agent}']: {sorted(extra)} not among its "
+                    "parent paths")
 
     def validate_transcript_stores(value, key_name: str, cve_params, harnesses) -> None:
         # Per agent type (edamame_foundation::agent_transcripts collectors),
@@ -6440,6 +6566,11 @@ def validate_agent_visibility_params(filename: str) -> None:
     validate_print_mode_markers(
         data['print_mode_markers'],
         'print_mode_markers',
+    )
+    validate_agent_identity_paths(
+        data['agent_identity_paths'],
+        'agent_identity_paths',
+        set(data['agent_llm_traffic']),
     )
 
     print("Agent visibility params validation successful")
