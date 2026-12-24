@@ -3,17 +3,6 @@
   "signatures": [
     {
       "certificate": {
-        "key_id": "c00da6eb02879a2d",
-        "not_after": 1798457588,
-        "public_key": "e883be3fbbae32c46a7d511ea462ff8e22c2fd5073d7ceb206245f884dc45685",
-        "root_key_id": "93295ebcb9a6ec08",
-        "root_signature": "0cc5828b27127b2e0e7f8b8df5e97fadae25808dfd57922ac50f0a18e7f8414239e8f21bb1300b3366287bcf045f2b76d77cf328f21cbc27dad16c9691cd2609"
-      },
-      "key_id": "c00da6eb02879a2d",
-      "signature": "d6c7fa8d22416c3ccbcb596608e282d82f0785b6095fb6d9a49a56cc994f6d7acbe5c0a20253f3b3caa8eed4ae71403cb536248c0eb8aa6f5a14f169f1a8f205"
-    },
-    {
-      "certificate": {
         "key_id": "ca47cfa7030f6841",
         "not_after": 1805727424,
         "public_key": "376c4a82a9b7260050b3ebadfa3dfb6cca96c9efd5d0aceb701dbaf659b0cc8f",
@@ -21,7 +10,7 @@
         "root_signature": "0529415d5908b85af7196d490ca78dd4e23a7ff74c55275927b170f69bd0ca76c70337c64db8eb7cd676aa7d28110a5d5fa7b0a9f3e4b3f215da380289e35b0a"
       },
       "key_id": "ca47cfa7030f6841",
-      "signature": "60c660cbd07daa4f1a5095795ed10b5e20080a12b715668004ae7d4408f6229c8c06b806ec91406078b93afbaae46f7b70e89c5b9f5a8aee0d231b7418600900"
+      "signature": "7e9470120c023698acb0936f768f6aeffdc3097140f3add513abfb0df0f990977b29dff670b278b8bdd627045c8afc4dbceb59751a208580d72ba2e6209dd40e"
     }
   ]
 }
