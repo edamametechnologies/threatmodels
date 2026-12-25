@@ -82,6 +82,8 @@ SAME_VENDOR = {
     "zhejiangdahua": "dahua",
     "newh3c": "h3c",
     "siliconlaboratories": "siliconlabs",
+    "raspberrypitrading": "raspberrypi",
+    "raspberrypifoundation": "raspberrypi",
 }
 
 # Names of the table that are another company than the vendor the records

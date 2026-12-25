@@ -1,6 +1,6 @@
 {
     "date": "December 25th 2026",
-    "signature": "70d2e900f07dc32245a6a2ece05e5aad5eac025879568d3a5635d1988cae74f8",
+    "signature": "c594db0666b89a3bed3a44f6ccd839c41ce98ba2b6c25506caf1cb6acbfcf61a",
     "vulnerabilities": [
         {
             "count": 5,
@@ -249763,6 +249763,34 @@
         {
             "count": 2,
             "vendor": "Raspberry Pi (Trading)",
+            "vulnerabilities": [
+                {
+                    "description": "EEPROM firmware on Raspberry Pi 5 and Compute Module 5 devices produced non-random KASLR and RNG seed values. This resulted in consistent kernel addresses across boots and devices, potentially making it easier to exploit other vulnerabilities. Additionally, the low-quality RNG seed may affect the quality of random numbers or delay booting while sufficient entropy is accumulated from other sources.",
+                    "name": "CVE-2026-13199"
+                },
+                {
+                    "description": "Raspberry Pi Imager before 2.0.12 on Linux contains an improper link resolution vulnerability in AsyncCacheWriter::open() that follows links when writing the lastdownload.cache file. Local attackers with write access to the invoking user's cache directory can plant a symbolic or hard link so the root-run Imager truncates and overwrites arbitrary system files.",
+                    "name": "CVE-2026-147692"
+                }
+            ]
+        },
+        {
+            "count": 2,
+            "vendor": "Raspberry Pi Foundation",
+            "vulnerabilities": [
+                {
+                    "description": "EEPROM firmware on Raspberry Pi 5 and Compute Module 5 devices produced non-random KASLR and RNG seed values. This resulted in consistent kernel addresses across boots and devices, potentially making it easier to exploit other vulnerabilities. Additionally, the low-quality RNG seed may affect the quality of random numbers or delay booting while sufficient entropy is accumulated from other sources.",
+                    "name": "CVE-2026-13199"
+                },
+                {
+                    "description": "Raspberry Pi Imager before 2.0.12 on Linux contains an improper link resolution vulnerability in AsyncCacheWriter::open() that follows links when writing the lastdownload.cache file. Local attackers with write access to the invoking user's cache directory can plant a symbolic or hard link so the root-run Imager truncates and overwrites arbitrary system files.",
+                    "name": "CVE-2026-147692"
+                }
+            ]
+        },
+        {
+            "count": 2,
+            "vendor": "Raspberry Pi Trading",
             "vulnerabilities": [
                 {
                     "description": "EEPROM firmware on Raspberry Pi 5 and Compute Module 5 devices produced non-random KASLR and RNG seed values. This resulted in consistent kernel addresses across boots and devices, potentially making it easier to exploit other vulnerabilities. Additionally, the low-quality RNG seed may affect the quality of random numbers or delay booting while sufficient entropy is accumulated from other sources.",
