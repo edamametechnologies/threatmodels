@@ -1,12 +1,57 @@
-import aiohttp
-import asyncio
-from bs4 import BeautifulSoup
-import json
-import re
-from datetime import datetime
-import hashlib
+#!/usr/bin/env python3
+"""Build lanscan-vendor-vulns-db.json: the CVE records of the vendors a client looks up.
 
-verbosity_level = 1
+A client reads a device's vendor from its MAC address (flodbadd's oui_db.rs)
+and looks that name up here by its exact spelling. When the name is no key, it
+drops the name's last word, and the punctuation left at the end, and looks
+again (flodbadd src/vendor_vulns.rs, parent_vendor_name). A key is therefore a
+vendor name of that table, or what is left of one once words are dropped from
+its end, spelled as the client spells it.
+
+A key lists the CVE records that declare that vendor
+(containers.cna.affected[].vendor). A name of the table and a declared vendor
+are the same vendor when they spell the same once case, punctuation, text in
+brackets and legal forms (Inc, Ltd, GmbH...) are set aside, and either may end
+in words that say nothing of who the company is (GENERIC): "Cisco Systems, Inc"
+in the table is "Cisco" in a record. SAME_VENDOR holds the names the registry
+and the records spell differently, OTHER_VENDOR the names two companies share.
+A shorter form stands for a declared vendor only where a record declares that
+form too.
+
+Which form of a name is the key: the shortest one the records themselves use
+as a vendor's name. "Cisco Systems, Inc" gives "Cisco", which "Cisco Meraki"
+reads too; "Delta Electronics, Inc." gives "Delta Electronics", which "Delta
+Tau Data Systems" does not read. A name none of whose forms the records use
+has no key.
+
+Until 2.4.0 a key listed the records whose description held the vendor's name
+as a word, found through cve.mitre.org's keyword search. That search is gone
+(cve_list.py), and the same match over the whole list gives 670,000 rows, most
+of them under names that are also words ("That", "Access", "Code", "Data").
+
+Limits. A key captures every name of the table that starts with it: "HP
+Tuners" reads the list of "HP". A vendor the table spells with a place first
+("Beijing ...") or that a record declares under a product or a division is not
+matched unless SAME_VENDOR says so. A record that declares no vendor is in no
+list, but for the publisher that names itself in the product instead
+(cve_list.VENDOR_IN_PRODUCT).
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+import urllib.request
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cve_list  # noqa: E402
+
+DATABASE = "./lanscan-vendor-vulns-db.json"
+# A record is kept while its year is at most this many years back.
 entry_year_limit = 3
 
 # The vendor table the clients look a device's MAC address up in, built from
@@ -14,192 +59,261 @@ entry_year_limit = 3
 # its exact spelling, so its names are taken from there.
 VENDOR_TABLE_URL = "https://raw.githubusercontent.com/edamametechnologies/flodbadd/main/src/oui_db.rs"
 VENDOR_ROW = re.compile(r"^[0-9A-F]{2}(?::[0-9A-F]{2}){2,5}(?:/\d+)?\t")
+# The fewest names a complete table holds (34,287 on 2026-12-25).
+TABLE_FLOOR = 25000
 
-def get_ordinal_suffix(day):
-    """Get the ordinal suffix for a day number (1st, 2nd, 3rd, 4th, etc.)"""
+# Legal forms: never part of who the vendor is.
+LEGAL = frozenset("""ltd limited corp corporation incorporated inc gmbh sa nv llc sas ag bv
+    pvt pte pty sdn bhd ltda srl spa spzoo llp plc co kg oy ab as""".split())
+# Words a company name ends in that say nothing of who the company is.
+GENERIC = frozenset("""system systems technology technologies electronic electronics
+    network networks communication communications device devices computer mobile
+    international group company""".split())
+# What a record writes when it declares no vendor.
+NO_VENDOR = frozenset(["", "na", "unknown", "none", "unspecified", "notapplicable",
+                       "various", "multiple", "tbd"])
+# The table's name -> the name the records declare, both as identity() writes
+# them, where the two spell one vendor differently. Each was checked against
+# the table and the list on 2026-12-25 (README.md, "Vendor Vulnerability
+# Database").
+SAME_VENDOR = {
+    "hewlettpackard": "hp",
+    "asustek": "asus",
+    "hangzhouhikvisiondigital": "hikvision",
+    "zhejiangdahua": "dahua",
+    "newh3c": "h3c",
+    "siliconlaboratories": "siliconlabs",
+    "raspberrypitrading": "raspberrypi",
+    "raspberrypifoundation": "raspberrypi",
+}
+
+# Names of the table that are another company than the vendor the records
+# declare under the same name, as identity() writes them: "VIM technology" is
+# not the editor, "Checkpoint Systems" not Check Point. Read on 2026-12-25 from
+# the products the records list under every one-word key of 10 records or more.
+OTHER_VENDOR = frozenset("""aces century checkpoint coder cursor eclipse everest git kde
+    meta nable nks outline priority qt quest softlab vim""".split())
+
+BRACKETED = re.compile(r"\([^)]*\)|（[^）]*）")
+WORD = re.compile(r"[a-z0-9]+")
+
+# A rebuild that lists fewer than this share of the present vendors or rows is
+# a decision, not a rebuild (--accept-large-change).
+LARGE_CHANGE = 0.5
+
+
+class BuildError(Exception):
+    """A source that is not what it should be, or a result that is not a rebuild."""
+
+
+def words(text):
+    return WORD.findall(text.lower())
+
+
+def identity(name):
+    """Who a name says the vendor is: its words without brackets and legal forms."""
+    return "".join(word for word in words(BRACKETED.sub(" ", name)) if word not in LEGAL)
+
+
+def identities(name):
+    """identity(name), and what is left of it as generic words are dropped from its end."""
+    kept = [word for word in words(BRACKETED.sub(" ", name)) if word not in LEGAL]
+    found = set()
+    while kept:
+        found.add("".join(kept))
+        if len(kept) == 1 or kept[-1] not in GENERIC:
+            break
+        kept.pop()
+    return found - NO_VENDOR
+
+
+def parent(name):
+    """The name the client looks up next (flodbadd parent_vendor_name)."""
+    cut = name.rfind(" ")
+    return name[:cut].rstrip(",.;:").rstrip() if cut >= 0 else ""
+
+
+def forms(name):
+    """`name` and each shorter name the client reaches from it that is still that vendor.
+
+    A step drops one word and is taken while the word is a legal form or a
+    generic word: "Samsung Electronics Co.,Ltd", "Samsung Electronics",
+    "Samsung".
+    """
+    found = [name]
+    while True:
+        shorter = parent(name)
+        if not shorter or not identity(shorter) or any(
+                word not in LEGAL and word not in GENERIC for word in words(name[len(shorter):])):
+            return found
+        found.append(shorter)
+        name = shorter
+
+
+def vendors_of(form):
+    """The declared vendors a form of a table name may be, as identity() writes them."""
+    same = identities(form)
+    same.update(SAME_VENDOR[who] for who in list(same) if who in SAME_VENDOR)
+    return same - OTHER_VENDOR
+
+
+def key_of(name, declared):
+    """The form of `name` that is its key, or None; `declared` holds the vendors the records name.
+
+    The shortest form that is a declared vendor: "Cisco" for "Cisco Systems,
+    Inc", and "Delta Electronics" for "Delta Electronics, Inc." while no record
+    declares a vendor "Delta".
+    """
+    for form in reversed(forms(name)):
+        if vendors_of(form) & declared:
+            return form
+    return None
+
+
+def resolve(name, keys):
+    """The key the client finds for a name, or None."""
+    while name:
+        if name in keys:
+            return name
+        name = parent(name)
+    return None
+
+
+def read_table(text):
+    """The vendor names of flodbadd's table: one "<MAC prefix><tab><name>" row per block."""
+    names = {line.split("\t", 1)[1].strip() for line in text.splitlines() if VENDOR_ROW.match(line)}
+    names.discard("")
+    if len(names) < TABLE_FLOOR:
+        raise BuildError("the vendor table holds {} names, a complete one at least {}".format(
+            len(names), TABLE_FLOOR))
+    return names
+
+
+def load_table(source):
+    if re.match(r"^https?://", source):
+        with urllib.request.urlopen(source, timeout=120) as response:
+            return read_table(response.read().decode("utf-8"))
+    with open(source, encoding="utf-8") as table:
+        return read_table(table.read())
+
+
+def build(names, records):
+    """The database's vendor entries.
+
+    `names` are the table's vendor names; `records` yields
+    (CVE name, description, declared vendors).
+    """
+    descriptions = {}
+    naming = []                       # (CVE name, the vendors it declares)
+    declared = set()                  # the vendors the records name
+    for cve, description, vendors in records:
+        descriptions[cve] = description
+        naming.append((cve, vendors))
+        declared.update(identity(vendor) for vendor in vendors)
+    declared -= NO_VENDOR
+    # A shorter form of a declared name stands for it only where a record
+    # declares that form too: "TP-Link Systems" is "TP-Link", and "Delta
+    # Electronics" is not every company called Delta.
+    sharing = {}                      # a declared vendor -> the records of its longer forms too
+    for cve, vendors in naming:
+        for vendor in vendors:
+            for who in identities(vendor) & declared:
+                sharing.setdefault(who, set()).add(cve)
+    found = {}                        # key -> CVE names
+    for name in names:
+        key = key_of(name, declared)
+        if key is None or key in found:
+            continue
+        found[key] = set().union(*(sharing.get(who, ()) for who in vendors_of(key)))
+    # A key no name of the table reaches holds nothing a client reads.
+    reached = {resolve(name, found) for name in names}
+    entries = []
+    for key in sorted((key for key in found if key in reached), key=lambda key: (key.lower(), key)):
+        listed = sorted(found[key], key=cve_order)
+        entries.append({
+            "vendor": key,
+            "count": len(listed),
+            "vulnerabilities": [{"name": cve, "description": descriptions[cve].replace('"', "'")}
+                                for cve in listed],
+        })
+    return entries
+
+
+def cve_order(name):
+    year, number = name.split("-")[1:3]
+    return int(year), int(number)
+
+
+def ordinal(day):
     if 10 <= day % 100 <= 20:
-        suffix = 'th'
+        return "th"
+    return {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+
+
+def content_hash(data):
+    unsigned = dict(data, signature="")
+    return hashlib.sha256(json.dumps(unsigned, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def check_size(entries, present, accept_large_change):
+    """Refuse a result that lists far less than the database it replaces."""
+    was = present.get("vulnerabilities", [])
+    for what, now, before in (
+            ("vendors", len(entries), len(was)),
+            ("rows", sum(entry["count"] for entry in entries),
+             sum(len(entry["vulnerabilities"]) for entry in was))):
+        if now == 0 or now < before * LARGE_CHANGE:
+            message = "{} {} where the present database lists {}".format(now, what, before)
+            if now == 0 or not accept_large_change:
+                raise BuildError(message + " (--accept-large-change takes a result that is not empty)")
+            print("Accepted: " + message)
+
+
+def write(entries, present, path, today):
+    data = {"date": present.get("date", ""), "signature": "", "vulnerabilities": entries}
+    if not present.get("signature") or present["signature"] != content_hash(data):
+        print("Content changed - updating date.")
+        data["date"] = today.strftime("%B {}{} %Y".format(today.day, ordinal(today.day)))
     else:
-        suffix = {1: 'st', 2: 'nd', 3: 'rd'}.get(day % 10, 'th')
-    return suffix
-
-def clean_vendor_name(vendor_name):
-    # Pattern to match common corporate designations (case-insensitive)
-    pattern = r'\b(Ltd|Corp|Corporation|Incorporated|Inc|GmbH|S\.A\.|NV|LLC|SaS|SAS|AG|BV|Pvt|Pte|Pty|Sdn|Bhd|Ltda|S\.r\.l|Srl|SpA|SpZoo|LLP|PLC|Co|Co\.|Co,|Co-|Co:|Co;|Co\||Co\.)\b'
-
-    # Remove the matched patterns/designations
-    cleaned_name = re.sub(pattern, '', vendor_name, flags=re.IGNORECASE)
-
-    # Only keep alpha characters, digits, and spaces
-    cleaned_name = re.sub(r'[^a-zA-Z0-9\s]', '', cleaned_name)
-
-    # Remove any extra spaces left after removal
-    cleaned_name = re.sub(r'\s+', ' ', cleaned_name).strip()
-
-    # Only keep the first 2 words
-    cleaned_name = ' '.join(cleaned_name.split()[:2])
-
-    return cleaned_name
-
-async def load_vendor_names(url):
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url) as response:
-            response.raise_for_status()
-            text = await response.text()
-            # One "<MAC prefix><tab><name>" row per block.
-            vendors = {
-                clean_vendor_name(line.rsplit("\t", 1)[1])
-                for line in text.splitlines()
-                if VENDOR_ROW.match(line)
-            }
-            vendors.discard("")
-            if not vendors:
-                raise ValueError(f"no vendor in {url}")
-            log("Loaded vendor names.", 1)
-            return list(vendors)
-
-async def purge_old_entries(vendor_entry, data_semaphore, vendor):
-    async with data_semaphore:
-        # Purge old entries if any (with verbosity)
-        current_year = datetime.now().year
-        for vulnerability in vendor_entry["vulnerabilities"]:
-            if current_year - int(re.search(r"\d{4}", vulnerability["name"]).group()) > entry_year_limit:
-                log(f"Removing old CVE {vulnerability['name']} from vendor {vendor}.", 1)
-                vendor_entry["vulnerabilities"].remove(vulnerability)
+        print("Content unchanged - keeping original date.")
+    data["signature"] = content_hash(data)
+    with open(path, "w") as database:
+        json.dump(data, database, indent=4, sort_keys=True)
+    with open(path.removesuffix(".json") + ".sig", "w") as signature:
+        signature.write(data["signature"])
 
 
-async def fetch_and_update_cve_data(semaphore, data_semaphore, session, vendor, existing_data):
-    url = f"https://cve.mitre.org/cgi-bin/cvekey.cgi?keyword={vendor}"
-    attempt = 0
-    max_retries = 10
-    while attempt < max_retries:
-        try:
-            async with semaphore:
-                log(f"Fetching data for vendor {vendor} (url {url})", 2)
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--database", default=DATABASE)
+    parser.add_argument("--vendor-table", default=VENDOR_TABLE_URL,
+                        help="flodbadd's oui_db.rs: an address or a file")
+    parser.add_argument("--cve-archive", help="cves.zip of a CVE List release, already downloaded")
+    parser.add_argument("--accept-large-change", action="store_true")
+    args = parser.parse_args()
 
-                vendor_entry = next((item for item in existing_data["vulnerabilities"] if item["vendor"] == vendor), None)
-                if not vendor_entry:
-                    log(f"Vendor {vendor} not found in the database.", 1)
-                else:
-                    await purge_old_entries(vendor_entry, data_semaphore, vendor)
+    try:
+        with open(args.database) as database:
+            present = json.load(database)
+    except FileNotFoundError:
+        print("No existing database found. Creating a new one.")
+        present = {}
 
-                async with session.get(url) as response:
-                    if response.status == 200:
-                        soup = BeautifulSoup(await response.text(), 'html.parser')
-                        table = soup.find('div', {'id': 'TableWithRules'})
-                        rows = table.find_all('tr') if table else []
-                        log(f"Checking vendor {vendor}... Found {len(rows) - 1} rows.", 1)
-                        for row in rows[1:]:
-                            cols = row.find_all('td')
-                            if len(cols) == 2:
-                                cve_name, cve_description = cols[0].text.strip(), cols[1].text.strip()
-                                # Make sure the cve description will be encodable in a JSON string by removing illegal characters like quotes
-                                cve_description = cve_description.replace('"', "'")
-                                # Check if the description contains the vendor name
-                                if re.search(rf"\b{vendor}\b", cve_description, re.IGNORECASE):
-                                    await update_cve_data(data_semaphore, cve_name, cve_description, vendor, existing_data)
-                                else:
-                                    log(f"Skipping CVE {cve_name} for vendor {vendor_entry} because it does not mention the vendor.", 2)
-                                    log(f"Description: {cve_description}", 3)
-                    else:
-                        log(f"Received bad response status: {response.status}", 2)
-                        raise aiohttp.ClientError(f"Bad response: {response.status}")
-                break
-        except Exception as e:
-            log(f"Error fetching data for vendor {vendor}: {e}. Retrying...", 2)
-            attempt += 1
-            await asyncio.sleep(2)
-    if attempt == max_retries and verbosity_level >= 1:
-        print(f"Failed to fetch data for vendor {vendor} after {max_retries} retries.")
-
-async def update_cve_data(data_semaphore, cve_name, cve_description, vendor, existing_data):
-    async with data_semaphore:
-        current_year = datetime.now().year
-        cve_year = int(re.search(r"\d{4}", cve_name).group())
-        if current_year - cve_year > entry_year_limit:
-            log(f"Skipping CVE {cve_name} because it is older than {entry_year_limit} years.", 2)
-            return  # Skip adding if CVE is older than 4 years
-
-        vendor_entry = next((item for item in existing_data["vulnerabilities"] if item["vendor"] == vendor), None)
-        if not vendor_entry:
-            log(f"Adding vendor {vendor} to the database.", 2)
-            vendor_entry = {
-                "vendor": vendor,
-                "vulnerabilities": []
-            }
-            # Append in the database
-            existing_data["vulnerabilities"].append(vendor_entry)
-
-        if not any(cve["name"] == cve_name for cve in vendor_entry["vulnerabilities"]):
-            log(f"Adding CVE {cve_name} to vendor {vendor}.", 2)
-            vendor_entry["vulnerabilities"].append({
-                "name": cve_name,
-                "description": cve_description
-            })
-        else:
-            log(f"Skipping CVE {cve_name} for vendor {vendor} because it already exists.", 1)
-
-def log(message, level=1):
-    if verbosity_level >= level:
-        print(message)
-
-async def main(existing_data):
-    vendors = await load_vendor_names(VENDOR_TABLE_URL)
-
-    semaphore = asyncio.Semaphore(20)  # Control concurrency for network requests
-    data_semaphore = asyncio.Semaphore(1)  # Control concurrency for data access
-    async with aiohttp.ClientSession() as session:
-        tasks = [fetch_and_update_cve_data(semaphore, data_semaphore, session, vendor, existing_data) for vendor in vendors]
-        await asyncio.gather(*tasks)
+    today = datetime.now()
+    try:
+        names = load_table(args.vendor_table)
+        print("Loaded {} vendor names.".format(len(names)))
+        with tempfile.TemporaryDirectory() as scratch:
+            archive = args.cve_archive or cve_list.download(scratch)
+            entries = build(names, cve_list.records(
+                archive, today.year - entry_year_limit, today.year + 1))
+        check_size(entries, present, args.accept_large_change)
+    except (BuildError, cve_list.CveListError) as error:
+        sys.exit("Vendor vulnerabilities not rebuilt: {}".format(error))
+    print("{} vendors, {} rows.".format(len(entries), sum(entry["count"] for entry in entries)))
+    write(entries, present, args.database, today)
+    print("Database update completed.")
 
 
 if __name__ == "__main__":
-    existing_data_file = "./lanscan-vendor-vulns-db.json"
-    try:
-        with open(existing_data_file, "r") as file:
-            existing_data = json.load(file)
-            # Store the original signature
-            original_signature = existing_data.get("signature", "")
-    except FileNotFoundError:
-        log("No existing database found. Creating a new one.", 1)
-        existing_data = {"date": datetime.now().strftime("%Y-%m-%d"), "vulnerabilities": []}
-        original_signature = ""
-
-    asyncio.run(main(existing_data))
-
-    # Add a counter for the number of vulnerabilities for each port
-    for port in existing_data["vulnerabilities"]:
-        port["count"] = len(port["vulnerabilities"])
-
-    # Sort the vulnerabilities by vendor
-    existing_data["vulnerabilities"] = sorted(existing_data["vulnerabilities"], key=lambda x: x["vendor"].lower())
-
-    # First, compute a signature that EXCLUDES the current 'signature' field.
-    tmp_copy = existing_data.copy()
-    tmp_copy["signature"] = ""
-    comparison_hash = hashlib.sha256(json.dumps(tmp_copy, sort_keys=True).encode('utf-8')).hexdigest()
-
-    # If anything except the date/signature changed, bump the date.
-    if not original_signature or original_signature != comparison_hash:
-        log("Content changed - updating date.", 1)
-        now = datetime.now()
-        day = now.day
-        suffix = get_ordinal_suffix(day)
-        existing_data["date"] = now.strftime(f"%B {day}{suffix} %Y")
-    else:
-        log("Content unchanged - keeping original date.", 1)
-
-    # Now compute the FINAL signature that includes the (potentially updated) date.
-    final_copy = existing_data.copy()
-    final_copy["signature"] = ""
-    existing_data["signature"] = hashlib.sha256(json.dumps(final_copy, sort_keys=True).encode('utf-8')).hexdigest()
-
-    with open(existing_data_file, 'w') as file:
-        json.dump(existing_data, file, indent=4, sort_keys=True)
-        
-    # Save signature to separate .sig file
-    sig_file = existing_data_file.removesuffix(".json") + ".sig"
-    with open(sig_file, 'w') as file:
-        file.write(existing_data["signature"])
-
-    log("Database update completed.", 1)
+    main()
