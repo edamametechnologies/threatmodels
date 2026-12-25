@@ -9,6 +9,12 @@ import hashlib
 verbosity_level = 1
 entry_year_limit = 3
 
+# The vendor table the clients look a device's MAC address up in, built from
+# the IEEE's public listings (flodbadd's update-oui.sh). A vendor is matched by
+# its exact spelling, so its names are taken from there.
+VENDOR_TABLE_URL = "https://raw.githubusercontent.com/edamametechnologies/flodbadd/main/src/oui_db.rs"
+VENDOR_ROW = re.compile(r"^[0-9A-F]{2}(?::[0-9A-F]{2}){2,5}(?:/\d+)?\t")
+
 def get_ordinal_suffix(day):
     """Get the ordinal suffix for a day number (1st, 2nd, 3rd, 4th, etc.)"""
     if 10 <= day % 100 <= 20:
@@ -38,18 +44,19 @@ def clean_vendor_name(vendor_name):
 async def load_vendor_names(url):
     async with aiohttp.ClientSession() as session:
         async with session.get(url) as response:
+            response.raise_for_status()
             text = await response.text()
-            vendors = []
-            for line in text.splitlines():
-                if line.strip() and not line.startswith('#'):
-                    parts = line.split()
-                    vendor_name = ' '.join(parts[2:])
-                    vendors.append(clean_vendor_name(vendor_name))
-
-            # Remove duplicates
-            vendors = list(set(vendors))
+            # One "<MAC prefix><tab><name>" row per block.
+            vendors = {
+                clean_vendor_name(line.rsplit("\t", 1)[1])
+                for line in text.splitlines()
+                if VENDOR_ROW.match(line)
+            }
+            vendors.discard("")
+            if not vendors:
+                raise ValueError(f"no vendor in {url}")
             log("Loaded vendor names.", 1)
-            return vendors
+            return list(vendors)
 
 async def purge_old_entries(vendor_entry, data_semaphore, vendor):
     async with data_semaphore:
@@ -137,8 +144,7 @@ def log(message, level=1):
         print(message)
 
 async def main(existing_data):
-    ouidb_url = "https://www.wireshark.org/download/automated/data/manuf"
-    vendors = await load_vendor_names(ouidb_url)
+    vendors = await load_vendor_names(VENDOR_TABLE_URL)
 
     semaphore = asyncio.Semaphore(20)  # Control concurrency for network requests
     data_semaphore = asyncio.Semaphore(1)  # Control concurrency for data access

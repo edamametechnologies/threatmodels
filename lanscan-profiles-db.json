@@ -1,5 +1,5 @@
 {
-  "date": "November 09th 2026",
+  "date": "December 24th 2026",
   "profiles": [
     {
       "conditions": [
@@ -823,6 +823,8 @@
                     "technicolor",
                     "avm",
                     "arris",
+                    "commscope",
+                    "vantiva",
                     "actiontec",
                     "arcadyan",
                     "sercomm",
@@ -898,7 +900,9 @@
                     "vmware",
                     "parallels",
                     "pcs computer systems",
+                    "pcs systemtechnik",
                     "uptech",
+                    "qemu",
                     "nvidia"
                   ]
                 }
@@ -1036,5 +1040,5 @@
       "device_type": "PC"
     }
   ],
-  "signature": "ac7e346606738a1a1a60a49e50137821b1c2e15034c6d3bb37648f41fd1cbea6"
+  "signature": "0187003a4115599f5c6e915abc2807774560924a4e02bc834ab1c6e61f6a3005"
 }

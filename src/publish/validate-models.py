@@ -4536,7 +4536,7 @@ def validate_cve_detection_params(filename: str) -> None:
             "wix_burn_layout['parent_fetch_max_age_secs'] must be an integer between 1 and 600; "
             f"got {fetch_age!r}"
         )
-    # Since 2.3.6: a program in an engine directory is read as the writer's
+    # Since 2.4.0: a program in an engine directory is read as the writer's
     # copy of its own engine when the file monitor found it to be that copy,
     # derived byte for byte from the writer's image, with at most this many
     # bytes rewritten (a WiX Burn bundle restores its engine's checksum and
@@ -4979,7 +4979,7 @@ def validate_agent_visibility_params(filename: str) -> None:
         # The names and paths that tell which agent a process belongs to on
         # the visibility and intent planes: the needles of a process's
         # lineage text, in order, and per agent type the images its sessions
-        # are scoped to (2.3.6).
+        # are scoped to (2.4.0).
         'agent_identity_paths',
     }
 
