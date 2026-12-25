@@ -73,16 +73,18 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       
+      # The builder reads the vendor table from flodbadd and the whole CVE
+      # List from the CVE Program's latest release (about 700 MB), and stops
+      # when either is incomplete or the result is far smaller than the
+      # database it replaces. The token only lifts the anonymous limit of the
+      # API call that names the release.
       - name: Update vendor vulnerabilities database
         id: vendor_vulns
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           echo "Running vendor vulnerabilities database update..."
           python3 src/cve/build-vendor-vulns-db.py
-
-      - name: Purge old vendor vulnerability entries
-        run: |
-          echo "Purging old entries from vendor vulnerability database..."
-          python3 src/cve/purge-vendor-vulns-db.py
 
       - name: Upload vendor vulnerability database
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

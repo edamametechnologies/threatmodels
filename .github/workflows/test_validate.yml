@@ -133,6 +133,15 @@ jobs:
            exit 1
          fi
 
+     # A vendor's list of ten records makes its devices' criticality Medium:
+     # the rules that decide which records a vendor lists, and that a source
+     # which yields nothing stops the build.
+     - name: Test the vendor vulnerability builder
+       run: python3 src/cve/test_build_vendor_vulns.py
+
+     - name: Validate vendor vulnerabilities
+       run: python3 src/publish/validate-models.py lanscan-vendor-vulns-db.json
+
      - name: Validate sensitive paths
        id: validate_sensitive_paths
        run: |
