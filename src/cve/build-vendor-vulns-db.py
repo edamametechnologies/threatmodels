@@ -33,7 +33,8 @@ Limits. A key captures every name of the table that starts with it: "HP
 Tuners" reads the list of "HP". A vendor the table spells with a place first
 ("Beijing ...") or that a record declares under a product or a division is not
 matched unless SAME_VENDOR says so. A record that declares no vendor is in no
-list.
+list, but for the publisher that names itself in the product instead
+(cve_list.VENDOR_IN_PRODUCT).
 """
 
 import argparse

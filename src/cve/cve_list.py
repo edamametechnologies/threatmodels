@@ -36,6 +36,12 @@ RECORD = re.compile(r"^cves/(\d{4})/[^/]+/(CVE-\d{4}-\d+)\.json$")
 YEAR_FLOOR = 20000
 
 
+# A publisher that leaves the vendor empty and starts the product's name with
+# it: Intel's records say vendor "n/a", product "Intel(R) PROSet/Wireless WiFi
+# software" (883 of the 906 Intel records of 2023 to 2026).
+VENDOR_IN_PRODUCT = re.compile(r"(Intel)(?:\(R\))? ")
+
+
 class CveListError(Exception):
     """An archive that is not the CVE List, or not all of it."""
 
@@ -96,8 +102,17 @@ def english_description(record):
 def declared_vendors(record):
     """The vendors the record's publisher names as affected, as it spells them."""
     affected = record.get("containers", {}).get("cna", {}).get("affected") or []
-    return sorted({str(entry["vendor"]).strip() for entry in affected
-                   if isinstance(entry, dict) and entry.get("vendor")})
+    vendors = set()
+    for entry in affected:
+        if not isinstance(entry, dict):
+            continue
+        vendor = str(entry.get("vendor") or "").strip()
+        named = VENDOR_IN_PRODUCT.match(str(entry.get("product") or ""))
+        if named and vendor.lower() in ("", "n/a"):
+            vendor = named.group(1)
+        if vendor:
+            vendors.add(vendor)
+    return sorted(vendors)
 
 
 def records(archive, first_year, last_year):

@@ -190,6 +190,17 @@ class Sources(unittest.TestCase):
                 cve_list.YEAR_FLOOR = floor
         self.assertEqual(read, [("CVE-2025-0001", "A flaw in two lines.", ["Cisco"])])
 
+    def test_a_vendor_named_in_the_product_only_is_declared(self):
+        def affected(*pairs):
+            return {"containers": {"cna": {"affected": [{"vendor": v, "product": p} for v, p in pairs]}}}
+        self.assertEqual(cve_list.declared_vendors(affected(("n/a", "Intel(R) PROSet/Wireless WiFi software"))),
+                         ["Intel"])
+        self.assertEqual(cve_list.declared_vendors(affected(("n/a", "Intel NUC BIOS firmware"))), ["Intel"])
+        # The product of another vendor, and a name that only starts alike.
+        self.assertEqual(cve_list.declared_vendors(affected(("ASRock", "Intel 500 Series"))), ["ASRock"])
+        self.assertEqual(cve_list.declared_vendors(affected(("n/a", "Intelbras RX 1500"))), ["n/a"])
+        self.assertEqual(cve_list.declared_vendors(affected(("n/a", "n/a"), ("Cisco", "IOS"))), ["Cisco", "n/a"])
+
     def test_an_incomplete_archive_stops_the_build(self):
         with tempfile.TemporaryDirectory() as directory:
             path = archive(directory, [record("CVE-2024-0001", ["Cisco"])])
