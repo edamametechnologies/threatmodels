@@ -37,13 +37,13 @@
     "cve-detection-params-db.json": "f1c1e476d4bd1d9e30dc01fefd460bcb47cd0bf39273c626cf0580bb571001a3",
     "lanscan-port-vulns-db.json": "68544baf74e25e181ffc582448d8c87387f7aa170f24eb4f8ff2982dbbcaaab3",
     "lanscan-profiles-db.json": "b4f73dfb2e0381e9a894e24e42c8c552904deb0ce33cfff4ef08fbb5c3b1e301",
-    "lanscan-vendor-vulns-db.json": "00959da6e79735e87125367c6dfbcc202a1b358f1c0f01b29571dc005191b59b",
+    "lanscan-vendor-vulns-db.json": "d6310ba1fb545f40b6fba394dcc61b6136e528074f0b53359f3ce6774f0f8def",
     "sensitive-paths-db.json": "685ab9ac139571fab0c199f5174e49afae48ef2251458475619cca3b068d031b",
     "shared-infrastructure-db.json": "e072c30414d05e8432d8c8567994e9f1da66555decbc52fda9da436a63f19c67",
     "whitelists-db.json": "6b6db913a959c5bc23373ba8b577c31ec7bdf7387177ec04b2ee0c916f675779"
   },
   "format": 1,
-  "issued_at": "2026-12-25T07:59:15Z",
+  "issued_at": "2026-12-25T17:43:08Z",
   "scope": "data",
-  "sequence": 1798185555
+  "sequence": 1798220588
 }
