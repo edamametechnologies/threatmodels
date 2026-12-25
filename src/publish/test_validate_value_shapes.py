@@ -383,7 +383,7 @@ class WixBurnLayoutKeys(unittest.TestCase):
                     self.assertIn("parent_fetch_max_age_secs", result.stdout, age)
 
     def test_the_engine_copy_patch_bound_is_a_few_dozen_bytes(self):
-        # FP-WIN-58 (2.3.6): 64 is the largest count a publication may carry
+        # FP-WIN-58 (2.4.0): 64 is the largest count a publication may carry
         # (the published value is 24, what WiX rewrites at most); one byte
         # more, a negative count or a fraction is refused.
         for patched, accepted in ((0, True), (24, True), (64, True), (65, False), (-1, False), (1.5, False), (True, False)):
