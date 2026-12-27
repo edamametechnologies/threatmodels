@@ -4629,11 +4629,11 @@
         "223.254.0.0/16",
         "224.0.0.0/3"
       ],
-      "last_updated": "2026-12-26",
+      "last_updated": "2026-12-27",
       "name": "firehol_level1",
       "source_url": "https://raw.githubusercontent.com/ktsaou/blocklist-ipsets/master/firehol_level1.netset"
     }
   ],
-  "date": "December 26th 2026",
-  "signature": "fa321ace819a1d3c7d30d9c724b5550773e6c7f6a545fb1c07fdae8cab76f715"
+  "date": "December 27th 2026",
+  "signature": "e4d35ad5f460ac0cd7d72089747129146ad59403593a075c964046529fe5f996"
 }
