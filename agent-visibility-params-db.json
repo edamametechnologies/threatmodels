@@ -846,6 +846,469 @@
     "SESSION",
     "COOKIE"
   ],
+  "agent_stop_plans": {
+    "claude_code": {
+      "host": [],
+      "include_privileged": false,
+      "separable": [
+        {
+          "names": [
+            "claude"
+          ],
+          "path_excludes": [
+            "/claude.app/contents/macos/",
+            "/anthropicclaude/app-",
+            "/windowsapps/claude"
+          ],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "bun",
+            "node"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [
+            "node_modules/@anthropic-ai/claude-code/"
+          ],
+          "titles": [
+            "claude"
+          ]
+        }
+      ],
+      "signers": [
+        {
+          "signing_id": "com.anthropic.claude-code",
+          "signing_id_prefix": false,
+          "team_id": "Q6L2SF6YDW"
+        }
+      ],
+      "to_measure": [
+        "The image of the native release and of the copy an editor extension or the desktop application ships, on each platform.",
+        "The command line of the package form once it has named itself.",
+        "Whether another program starts it again after a stop, and how soon."
+      ],
+      "validated_platforms": [
+        "macos"
+      ]
+    },
+    "claude_desktop": {
+      "host": [
+        {
+          "names": [
+            "claude"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/claude.app/contents/macos/"
+          ],
+          "platforms": [
+            "macos"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "claude"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/anthropicclaude/app-",
+            "/windowsapps/claude"
+          ],
+          "platforms": [
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "claude desktop",
+            "claude-desktop"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        }
+      ],
+      "include_privileged": false,
+      "separable": [],
+      "signers": [
+        {
+          "signing_id": "com.anthropic.claudefordesktop",
+          "signing_id_prefix": true,
+          "team_id": "Q6L2SF6YDW"
+        }
+      ],
+      "to_measure": [
+        "Whether the application closes its windows and helper processes when asked to quit, within the grace period.",
+        "The image of the packaged Windows release and of a Linux build.",
+        "Whether another program starts it again after a stop, and how soon."
+      ],
+      "validated_platforms": [
+        "macos"
+      ]
+    },
+    "cline": {
+      "host": [],
+      "include_privileged": false,
+      "separable": [
+        {
+          "names": [
+            "cline",
+            ".cline"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "bun",
+            "node"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [
+            "node_modules/cline/",
+            "node_modules/@cline/"
+          ],
+          "titles": []
+        }
+      ],
+      "signers": [],
+      "to_measure": [
+        "The command-line form on each platform.",
+        "The editor extension runs in the editor's shared extension process: no entry stops it. Decide per editor whether the editor is its host."
+      ],
+      "validated_platforms": []
+    },
+    "codex": {
+      "host": [],
+      "include_privileged": false,
+      "separable": [
+        {
+          "names": [
+            "codex"
+          ],
+          "path_excludes": [
+            "/codex.app/contents/macos/"
+          ],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "bun",
+            "node"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [
+            "node_modules/@openai/codex/"
+          ],
+          "titles": []
+        }
+      ],
+      "signers": [
+        {
+          "signing_id": "codex",
+          "signing_id_prefix": false,
+          "team_id": "2DC432GLL2"
+        }
+      ],
+      "to_measure": [
+        "The desktop application: which of its processes run the agent, and whether it starts them again after a stop.",
+        "The image of the package form's native program on each platform."
+      ],
+      "validated_platforms": [
+        "macos"
+      ]
+    },
+    "cursor": {
+      "host": [
+        {
+          "names": [
+            "cursor"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "cursor"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/cursor.app/contents/macos/",
+            "/grok build.app/contents/macos/"
+          ],
+          "platforms": [
+            "macos"
+          ],
+          "script_needles": [],
+          "titles": []
+        }
+      ],
+      "include_privileged": false,
+      "separable": [],
+      "signers": [
+        {
+          "signing_id": "com.todesktop.230313mzl4w4u92",
+          "signing_id_prefix": true,
+          "team_id": "VDXQ22DGB9"
+        },
+        {
+          "signing_id": "com.github.Electron.helper",
+          "signing_id_prefix": false,
+          "team_id": "VDXQ22DGB9"
+        }
+      ],
+      "to_measure": [
+        "Whether the editor closes its windows and its other processes when asked to quit, within the grace period, and keeps unsaved files.",
+        "What tells the process that runs the agent from the editor's other processes, and whether the agent's commands in a terminal end with it, so that the editor need not be closed.",
+        "The image of the editor on each Linux packaging and on Windows.",
+        "The terminal agent, which has no entry."
+      ],
+      "validated_platforms": [
+        "macos"
+      ]
+    },
+    "hermes": {
+      "host": [],
+      "include_privileged": false,
+      "separable": [
+        {
+          "names": [
+            "hermes"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "python"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [
+            "/hermes-agent/"
+          ],
+          "titles": []
+        }
+      ],
+      "signers": [],
+      "to_measure": [
+        "The image and the command line of the installed program on each platform.",
+        "Whether another program starts it again after a stop, and how soon."
+      ],
+      "validated_platforms": []
+    },
+    "openclaw": {
+      "host": [],
+      "include_privileged": false,
+      "separable": [
+        {
+          "names": [
+            "openclaw",
+            "openclaw-gateway"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "bun",
+            "node"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [
+            "node_modules/openclaw/"
+          ],
+          "titles": [
+            "openclaw",
+            "openclaw-gateway"
+          ]
+        }
+      ],
+      "signers": [],
+      "to_measure": [
+        "The command line of the gateway once it has named itself.",
+        "Whether a service manager starts the gateway again after a stop."
+      ],
+      "validated_platforms": []
+    },
+    "paseo": {
+      "host": [
+        {
+          "names": [
+            "paseo",
+            "paseo helper",
+            "paseo helper (plugin)"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "bun",
+            "node"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [
+            "node_modules/@getpaseo/"
+          ],
+          "titles": [
+            "paseo daemon",
+            "paseo supervisor",
+            "paseo voice"
+          ]
+        }
+      ],
+      "include_privileged": false,
+      "separable": [],
+      "signers": [],
+      "to_measure": [
+        "Whether the application and its daemon close when asked to quit, within the grace period.",
+        "Whether the supervisor starts the daemon again after a stop."
+      ],
+      "validated_platforms": []
+    },
+    "pi": {
+      "host": [],
+      "include_privileged": false,
+      "separable": [
+        {
+          "names": [
+            "pi-coding-agent"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "bun",
+            "node"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [
+            "node_modules/@earendil-works/pi-coding-agent/",
+            "node_modules/@mariozechner/pi-coding-agent/"
+          ],
+          "titles": [
+            "pi",
+            "pi-rpc"
+          ]
+        }
+      ],
+      "signers": [],
+      "to_measure": [
+        "The title is two letters: whether another program of the same runtime names itself so on real machines.",
+        "A release installed as a program of its own, which has no entry."
+      ],
+      "validated_platforms": []
+    }
+  },
   "agent_tool_privilege_keywords": {
     "browser": [
       "browser",
@@ -1021,7 +1484,7 @@
       "title": "Investigate prompt-injection bait"
     }
   ],
-  "date": "December 23th 2026",
+  "date": "December 29th 2026",
   "delegation_markers": {
     "spawn_goal_keys": [
       "description",
@@ -1915,7 +2378,7 @@
       "per_marker": false
     }
   ],
-  "signature": "33580ade527ee9b42380986c9f8df20d6b25c3cc433affd17811f51ba86f679d",
+  "signature": "70f326ea5b61af038f6e4e0182759f2fc0d55e0ea1dc0cd8239c8b82d25107c9",
   "transcript_capture": {
     "creation_reorder_ms": 1000,
     "creation_time_slack_ms": 2000,
