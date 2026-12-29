@@ -536,10 +536,10 @@ def validate_lanscan_port_vulns(filename: str) -> None:
 
     _validate_cve_notice(data)
 
-    # A client takes a scan of more ports than this for a sweep of the whole
-    # range (flodbadd device_info.rs, DEEP_PROBE_BREADTH_THRESHOLD).
-    if len(data['vulnerabilities']) > 8192:
-        raise ValueError(f"{len(data['vulnerabilities'])} ports: at most 8192")
+    # A client probes every listed port on every host (MOST_PORTS of
+    # src/cve/build-port-vulns-db.py).
+    if len(data['vulnerabilities']) > 5099:
+        raise ValueError(f"{len(data['vulnerabilities'])} ports: at most 5099")
 
     previous = 0
     for i, vuln in enumerate(data['vulnerabilities']):

@@ -50,25 +50,38 @@ EDAMAME Security relies on several specialized databases that power its detectio
 
 `src/cve/build-port-vulns-db.py` builds it from two sources:
 
-1. **The names**: IANA's [Service Name and Transport Protocol Port Number Registry](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml), its CSV, which IANA makes available under [CC0 1.0](https://www.iana.org/help/licensing-terms) (terms read on 2026-12-28). A port has the name registered for TCP; where there is none, the one registered without a transport, then the one registered for UDP. `UNREGISTERED` in the script names 18 ports in wide use that IANA does not list, each from its own product's documentation, and every port a device profile reads is listed.
+1. **The names**: IANA's [Service Name and Transport Protocol Port Number Registry](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml), its CSV, which IANA makes available under [CC0 1.0](https://www.iana.org/help/licensing-terms) (terms read on 2026-12-28), and `SERVICES` in the script, our own table for the well-known services IANA does not list, or lists under a name that does not help a reader ("iRDMI" for 8000). Each entry was written from the page of the product or protocol whose address stands beside it; the service files of nmap and Wireshark were neither consulted nor copied.
 2. **The CVE List**: the CVE Program's bulk download (`src/cve/cve_list.py`), from which it keeps the published records of the last three years.
+
+A LAN scan probes every listed port on every host, so the list holds at most 5,099 ports (`MOST_PORTS`), as many as it had before the names came from IANA. Left out are the ports nobody is likely to answer on:
+
+| Left out (December 29th 2026) | ports |
+|---|---|
+| not registered for TCP (registered for UDP only, or without a transport) | 365 |
+| registered as discard, reserved or historic | 2 |
+| registered before IANA kept dates and untouched since, port 1024 or above: | |
+| – with nobody to contact | 586 |
+| – that only continues the run of ports of the same registrant | 276 |
+| – for a licence manager | 146 |
+
+A port of a service in common use (the script's tables), a port a device profile reads and a port with a CVE record are listed all the same.
 
 A record has no field for a port, so the port is read in its description, and a record is listed under a port only when:
 
 1. the description writes it as a TCP port ("TCP port 445", "port 445/tcp", "445 (TCP)"); for 80 and 443 the web service beside the port says as much ("HTTP service (port 80)");
 2. its sentence is about a service that others reach on that port: not on the loopback address, not a source or client port, not a connection the product makes, not a malicious server;
-3. the record is about the service the port is registered for, because a client shows it under that name: the description names it, by its registered name or a usual one (`SPOKEN`). For a port nobody registered, the sentence says that a service is reached on it;
+3. the record is about the service the port is registered for, because a client shows it under that name: the description names it, by its registered name or a usual one (`SPOKEN`), or by a word `SERVICES` gives for what uses the port by default (Webmin for 10000). With such a word in the same sentence, "port 10000" is enough without "TCP", unless the sentence speaks of UDP or QUIC. For a port nobody registered, the sentence says that a service is reached on it;
 4. on a port other than 80 and 443, it is one of the seven newest: only an open web server makes a device High by itself.
 
-The rule chooses precision over coverage. A record that names a port without "TCP" (but for the web), that names no port at all, or that is about a product on a port registered for something else is in no list.
+The rule chooses precision over coverage. A record that names a port without "TCP" (but for the web and the words of `SERVICES`), that names no port at all, or that is about a product on a port registered for something else is in no list.
 
-| | April 2026 | December 28th 2026 |
+| | April 2026 | December 29th 2026 |
 |---|---|---|
-| ports | 5,099 | 6,368 |
-| ports with records | 77 | 46 (17 of the 77, and 29 others) |
-| records, one row per port | 154 | 212 |
+| ports | 5,099 | 5,026 |
+| ports with records | 77 | 56 (27 of the 77, and 29 others) |
+| records, one row per port | 154 | 234 |
 
-All links but the web's were read one by one, and the web's by their form. The build stops, and changes nothing, when the registry or the CVE archive is not complete, when the result holds less than half the ports, or half the ports with records, of the database it replaces, when port 80 lists fewer than eight records, or when the list holds more than 8,192 ports, which a client would take for a sweep of the whole range.
+All links but the web's were read one by one, and the web's by their form. The build stops, and changes nothing, when the registry or the CVE archive is not complete, when the result holds less than half the ports, or half the ports with records, of the database it replaces, when port 80 lists fewer than eight records, or when the list holds more than 5,099 ports.
 
 The database is rebuilt **monthly** by `.github/workflows/update_vulns_db.yml`. Tests: `python3 src/cve/test_build_port_vulns.py`.
 

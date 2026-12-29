@@ -8,11 +8,21 @@ that port. The records weigh most: one port with 8 of them, or three ports with
 one each, make a device's criticality High.
 
 Names and descriptions come from IANA's Service Name and Transport Protocol
-Port Number Registry, which IANA publishes under CC0 1.0. A port has the name
-registered for TCP; where there is none, the one registered without a
-transport, then the one registered for UDP (a client names a UDP session from
-the same list). UNREGISTERED holds the few ports in wide use that IANA does not
-list, each from its own product's documentation.
+Port Number Registry, which IANA publishes under CC0 1.0. SERVICES is our own
+table for the ports whose well-known service the registry does not name, or
+names in a way that does not help a reader ("iRDMI" for 8000). Each of its
+entries was written from the page of the product or protocol whose address
+stands beside it; the service files of nmap and Wireshark were neither consulted
+nor copied.
+
+A LAN scan probes every port listed here on every host, so the list has a limit,
+MOST_PORTS, and a port nobody is likely to answer on is left out (left_out):
+one without a TCP registration; one registered as discard, reserved or
+historic; and, among the user ports registered before IANA kept dates and
+untouched since, one with nobody to contact, one that only continues the run of
+ports of the same registrant, and a licence manager's. A port of a service in
+common use (IN_USE, SERVICES, WEB, SPOKEN), a port a device profile reads and a
+port with a CVE record are never left out.
 
 Records come from the CVE Program's list (cve_list.py). A record has no field
 for a port, so the port is read in its English description, and a wrong link is
@@ -30,8 +40,11 @@ this holds:
    of a connection the product makes (SSRF, outbound), or of what is not
    affected, and when the attacker is the server.
 3. The port is the one of the service the record is about, because a client
-   shows the record under the port's registered name: the description also
-   names that service, by its registered name or a usual one (SPOKEN). A port
+   shows the record under the port's name: the description also names that
+   service, by its registered name or a usual one (SPOKEN), or by one of the
+   words SERVICES gives for what uses the port by default. With such a word in
+   the same sentence, "port 8443" is enough without "TCP" (rule 1), unless the
+   sentence speaks of UDP or QUIC. A port
    nobody registered has no name to contradict; there the sentence has to say
    that a service is reached on it.
 4. A port other than 80 and 443 lists its newest records, at most
@@ -52,7 +65,9 @@ import re
 import sys
 import tempfile
 import urllib.request
+from collections import Counter
 from datetime import datetime
+from typing import NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cve_list  # noqa: E402
@@ -68,7 +83,8 @@ entry_year_limit = 3
 # the registries are made available under CC0 1.0 (public domain dedication).
 REGISTRY_URL = ("https://www.iana.org/assignments/service-names-port-numbers/"
                 "service-names-port-numbers.csv")
-REGISTRY_COLUMNS = {"Service Name", "Port Number", "Transport Protocol", "Description"}
+REGISTRY_COLUMNS = {"Service Name", "Port Number", "Transport Protocol", "Description", "Assignee",
+                    "Contact", "Registration Date", "Modification Date", "Reference"}
 # The fewest named ports a complete registry holds (6,325 on 2026-12-28).
 REGISTRY_FLOOR = 5500
 TRANSPORTS = ("tcp", "", "udp")      # in the order a port's name is taken
@@ -77,39 +93,179 @@ REPLACES = re.compile(r"\s*IANA assigned this well-formed service name as a repl
 # Where the registry's first name of a port is not the one in use.
 IN_USE = {465: "submissions", 1701: "l2tp"}
 
-# Ports in wide use that IANA does not register: (name, description). Each was
-# read on 2026-12-28 in the product's own documentation or source.
-UNREGISTERED = {
-    # tigervnc.org/doc/Xvnc.html: "5900 plus the display number".
-    5901: ("rfb-1", "Remote Framebuffer (VNC), display 1"),
-    5902: ("rfb-2", "Remote Framebuffer (VNC), display 2"),
-    # teamviewer.com, "Ports and URLs used by TeamViewer".
-    5938: ("teamviewer", "TeamViewer remote control"),
-    # bittorrent.org/beps/bep_0003.html.
-    6881: ("bittorrent", "BitTorrent peer"),
-    # home-assistant.io/integrations/http.
-    8123: ("home-assistant", "Home Assistant"),
-    # manual.mikrotik.com, "Services".
-    8291: ("winbox", "MikroTik RouterOS WinBox"),
-    8728: ("routeros-api", "MikroTik RouterOS API"),
-    8729: ("routeros-api-ssl", "MikroTik RouterOS API over TLS"),
-    # github.com/bitcoin/bitcoin, src/kernel/chainparams.cpp.
-    8333: ("bitcoin", "Bitcoin peer"),
-    18333: ("bitcoin-testnet", "Bitcoin peer, test network"),
-    # kubernetes.io/docs/reference/networking/ports-and-protocols.
-    10250: ("kubelet", "Kubernetes kubelet API"),
-    # rabbitmq.com/docs/networking.
-    15672: ("rabbitmq-mgmt", "RabbitMQ management interface"),
-    25672: ("rabbitmq-dist", "RabbitMQ inter-node communication"),
-    # minecraft.wiki/w/Server.properties, "server-port".
-    25565: ("minecraft", "Minecraft server"),
-    # mongodb.com/docs/manual/reference/default-mongodb-port.
-    27018: ("mongodb-shard", "MongoDB shard server"),
-    27019: ("mongodb-config", "MongoDB config server"),
-    # Yeelight WiFi Light Inter-Operation Specification.
-    55443: ("yeelight", "Yeelight local control"),
-    # github.com/libimobiledevice/libimobiledevice, src/lockdown.c.
-    62078: ("lockdownd", "Apple device pairing and sync (iPhone, iPad)"),
+# The pages several entries of SERVICES share.
+APPLE = "https://support.apple.com/en-us/103229"
+MICROSOFT = ("https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/"
+             "service-overview-and-network-port-requirements")
+BITCOIN = "https://github.com/bitcoin/bitcoin/blob/master/src/kernel/chainparams.cpp"
+DMTF = "https://www.dmtf.org/sites/default/files/standards/documents/DSP0200_1.4.0.pdf"
+ELASTIC = "https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/networking-settings"
+FRR = "https://github.com/FRRouting/frr/blob/master/doc/user/setup.rst"
+JELLYFIN = "https://jellyfin.org/docs/general/post-install/networking/"
+KUBERNETES = "https://kubernetes.io/docs/reference/networking/ports-and-protocols/"
+MIKROTIK = "https://manual.mikrotik.com/docs/system-information-and-utilities/services/"
+MONGODB = "https://www.mongodb.com/docs/manual/reference/default-mongodb-port/"
+MYTHTV = ("https://github.com/MythTV/mythtv/blob/master/mythtv/programs/mythtv-setup/"
+          "backendsettings.cpp")
+RABBITMQ = "https://www.rabbitmq.com/docs/networking"
+SYNOLOGY = "https://kb.synology.com/en-us/DSM/tutorial/What_network_ports_are_used_by_Synology_services"
+TIGERVNC = "https://tigervnc.org/doc/Xvnc.html"
+TOR = "https://2019.www.torproject.org/docs/tor-manual.html.en"
+WEBLOGIC = "https://docs.oracle.com/en/middleware/fusion-middleware/12.2.1.4/asadm/port-numbers.html"
+
+
+class Service(NamedTuple):
+    """What a client shows for a port; an empty name or text leaves the registry's."""
+    name: str
+    text: str
+    source: str       # The page of the product or protocol that gives the port.
+    words: str = ""   # How a record names what uses the port by default (rule 3).
+
+
+WEB_WORDS = r"https?|httpd|web|webserver|soap"
+
+# Our names for well-known services, see the head of this file. The pages were
+# read on 2026-12-28 and 2026-12-29. An entry changes what a client shows and
+# keeps the port in the list; how the port is probed (WEB, protocol) and the
+# registered names a record may use do not depend on it.
+SERVICES = {
+    111: Service("rpcbind", "ONC RPC port mapper (rpcbind)", "https://www.rfc-editor.org/rfc/rfc1833"),
+    113: Service("ident", "Identification Protocol (ident)", "https://www.rfc-editor.org/rfc/rfc1413"),
+    135: Service("ms-rpc", "Microsoft RPC endpoint mapper", MICROSOFT),
+    445: Service("", "SMB file sharing (Microsoft-DS)", MICROSOFT),
+    548: Service("afp", "Apple Filing Protocol (AFP)", APPLE),
+    1099: Service("", "", "https://docs.oracle.com/en/java/javase/17/docs/api/java.rmi/java/rmi/registry/Registry.html",
+                  "rmi"),
+    1400: Service("sonos", "Sonos player",
+                  "https://support.sonos.com/en-us/article/configure-your-firewall-to-work-with-sonos"),
+    1521: Service("oracle", "Oracle Database listener",
+                  "https://docs.oracle.com/en/database/oracle/oracle-database/19/netag/"
+                  "configuring-and-administering-oracle-net-listener.html"),
+    1935: Service("rtmp", "Real-Time Messaging Protocol (RTMP)", "https://ffmpeg.org/ffmpeg-protocols.html"),
+    2103: Service("", "Microsoft Message Queuing", MICROSOFT),
+    2181: Service("zookeeper", "Apache ZooKeeper", "https://zookeeper.apache.org/doc/r3.9.4/zookeeperStarted.html"),
+    2377: Service("", "", "https://docs.docker.com/engine/swarm/swarm-tutorial/", "docker"),
+    2601: Service("zebra", "Routing daemon console (zebra)", FRR),
+    2602: Service("ripd", "Routing daemon console (RIP)", FRR),
+    2603: Service("ripngd", "Routing daemon console (RIPng)", FRR),
+    2604: Service("ospfd", "Routing daemon console (OSPF)", FRR),
+    2605: Service("bgpd", "Routing daemon console (BGP)", FRR),
+    3000: Service("http-alt", "HTTP alternate (Grafana)",
+                  "https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/"),
+    3001: Service("http-alt", "HTTP alternate (Uptime Kuma)", "https://github.com/louislam/uptime-kuma"),
+    3128: Service("http-proxy", "HTTP proxy (Squid)", "https://www.squid-cache.org/Doc/config/http_port/",
+                  "squid|proxy|proxies"),
+    3268: Service("", "", MICROSOFT),
+    3283: Service("", "Apple Remote Desktop", APPLE),
+    3389: Service("", "Remote Desktop (RDP)", MICROSOFT),
+    4190: Service("", "", "https://www.rfc-editor.org/rfc/rfc5804"),
+    4444: Service("selenium", "Selenium Grid (WebDriver)",
+                  "https://www.selenium.dev/documentation/grid/getting_started/", "selenium|web ?driver"),
+    4848: Service("", "GlassFish administration", "https://glassfish.org/docs/latest/quick-start-guide.html"),
+    5000: Service("http-alt", "HTTP alternate (Synology DSM), AirPlay", SYNOLOGY + " " + APPLE),
+    5001: Service("https-alt", "HTTPS alternate (Synology DSM)", SYNOLOGY),
+    5201: Service("iperf3", "iPerf3 network test", "https://software.es.net/iperf/invoking.html"),
+    5555: Service("adb", "Android Debug Bridge (ADB)", "https://developer.android.com/tools/adb"),
+    5601: Service("kibana", "Kibana",
+                  "https://www.elastic.co/docs/reference/kibana/configuration-reference/general-settings"),
+    # Not registered: 5800, 5901 and 5902 (5903 is, for another service).
+    5800: Service("vnc-web", "VNC viewer in a web page (TightVNC)",
+                  "https://www.tightvnc.com/doc/win/TightVNC_for_Windows-Installation_and_Getting_Started.pdf"),
+    5900: Service("vnc", "VNC remote desktop", "https://www.rfc-editor.org/rfc/rfc6143"),
+    5901: Service("vnc", "VNC remote desktop, display 1", TIGERVNC),
+    5902: Service("vnc", "VNC remote desktop, display 2", TIGERVNC),
+    5903: Service("vnc", "VNC remote desktop, display 3", TIGERVNC),
+    5938: Service("teamviewer", "TeamViewer remote control",
+                  "https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-classic/troubleshooting/"
+                  "ports-used-by-teamviewer/"),
+    5988: Service("", "", DMTF),
+    5989: Service("", "", DMTF),
+    6443: Service("kubernetes", "Kubernetes API server", KUBERNETES),
+    6543: Service("mythtv", "MythTV backend", MYTHTV),
+    6544: Service("mythtv", "MythTV backend, status page", MYTHTV),
+    6667: Service("irc", "Internet Relay Chat (IRC)", "https://www.rfc-editor.org/rfc/rfc7194"),
+    6789: Service("ceph", "Ceph monitor",
+                  "https://github.com/ceph/ceph/blob/main/doc/rados/configuration/network-config-ref.rst", "ceph"),
+    6881: Service("bittorrent", "BitTorrent peer", "https://www.bittorrent.org/beps/bep_0003.html"),
+    7000: Service("airplay", "AirPlay", APPLE),
+    7001: Service("weblogic", "Oracle WebLogic Server", WEBLOGIC),
+    7002: Service("weblogic", "Oracle WebLogic Server over TLS", WEBLOGIC),
+    8000: Service("http-alt", "HTTP alternate", "https://docs.python.org/3/library/http.server.html", WEB_WORDS),
+    8009: Service("ajp", "Apache JServ Protocol (Tomcat), or Google Cast",
+                  "https://github.com/apache/tomcat/blob/9.0.x/conf/server.xml "
+                  "https://chromium.googlesource.com/chromium/src/+/main/components/media_router/common/discovery/"
+                  "media_sink_internal.h"),
+    8060: Service("roku", "Roku External Control Protocol",
+                  "https://developer.roku.com/docs/developer-program/dev-tools/external-control-api.md"),
+    8081: Service("http-alt", "HTTP alternate (Nexus Repository)",
+                  "https://help.sonatype.com/en/configuring-the-runtime-environment.html"),
+    8086: Service("influxdb", "InfluxDB", "https://docs.influxdata.com/influxdb/v2/reference/config-options/"),
+    # Not registered: 8089, 8096, 8123, 8291, 8333, 8728, 8729 and 8920.
+    8089: Service("splunkd", "Splunk management port",
+                  "https://help.splunk.com/en/splunk-enterprise/administer/admin-manual/10.2/"
+                  "start-splunk-enterprise-and-perform-initial-tasks/change-default-values"),
+    8096: Service("jellyfin", "Jellyfin media server", JELLYFIN),
+    8123: Service("home-assistant", "Home Assistant", "https://www.home-assistant.io/integrations/http/"),
+    8200: Service("http-alt", "HTTP alternate (MiniDLNA, HashiCorp Vault)",
+                  "https://github.com/azatoth/minidlna/blob/master/minidlna.conf "
+                  "https://developer.hashicorp.com/vault/docs/configuration/listener/tcp"),
+    8291: Service("winbox", "MikroTik RouterOS WinBox", MIKROTIK),
+    8333: Service("bitcoin", "Bitcoin peer", BITCOIN),
+    8443: Service("https-alt", "HTTPS alternate", "https://tomcat.apache.org/tomcat-9.0-doc/ssl-howto.html",
+                  WEB_WORDS),
+    8501: Service("http-alt", "HTTP alternate (Streamlit)",
+                  "https://docs.streamlit.io/develop/api-reference/configuration/config.toml"),
+    8728: Service("routeros-api", "MikroTik RouterOS API", MIKROTIK),
+    8729: Service("routeros-api-ssl", "MikroTik RouterOS API over TLS", MIKROTIK),
+    8888: Service("http-alt", "HTTP alternate (Jupyter)",
+                  "https://github.com/jupyter/notebook/blob/main/docs/source/notebook.md", WEB_WORDS + "|jupyter"),
+    8920: Service("jellyfin", "Jellyfin media server over TLS", JELLYFIN),
+    9000: Service("http-alt", "Portainer, MinIO, SonarQube, Graylog or ClickHouse",
+                  "https://docs.portainer.io/start/install-ce/server/docker/linux "
+                  "https://github.com/minio/minio/blob/master/README.md "
+                  "https://docs.sonarsource.com/sonarqube-server/10.8/setup-and-upgrade/install-the-server/"
+                  "installing-sonarqube-from-docker/ "
+                  "https://github.com/Graylog2/graylog2-server/blob/master/misc/graylog.conf "
+                  "https://clickhouse.com/docs/guides/sre/network-ports",
+                  "portainer|minio|sonarqube|graylog|clickhouse"),
+    9050: Service("tor", "Tor SOCKS proxy", TOR),
+    9051: Service("tor", "Tor control port", TOR),
+    9090: Service("http-alt", "HTTP alternate (Cockpit, Prometheus)",
+                  "https://cockpit-project.org/running.html https://prometheus.io/docs/introduction/first_steps/"),
+    9091: Service("http-alt", "HTTP alternate (Transmission, Pushgateway, Milvus)",
+                  "https://github.com/transmission/transmission/blob/main/docs/Editing-Configuration-Files.md "
+                  "https://github.com/prometheus/pushgateway/blob/master/README.md "
+                  "https://github.com/milvus-io/milvus/blob/master/configs/milvus.yaml",
+                  "transmission[- ](?:daemon|rpc|bittorrent)|pushgateway|milvus"),
+    9092: Service("kafka", "Apache Kafka", "https://kafka.apache.org/quickstart"),
+    9100: Service("printer", "Raw printing (AppSocket, HP JetDirect)", "https://www.cups.org/doc/network.html"),
+    9200: Service("elasticsearch", "Elasticsearch HTTP API", ELASTIC),
+    # Not registered; HP's own record of a printer flaw gives the port.
+    9220: Service("hp-ggw", "HP printer, general-purpose gateway", "https://www.cve.org/CVERecord?id=CVE-2024-1869"),
+    9300: Service("elasticsearch", "Elasticsearch, between nodes", ELASTIC),
+    9443: Service("https-alt", "HTTPS alternate (Portainer)",
+                  "https://docs.portainer.io/start/install-ce/server/docker/linux"),
+    10000: Service("webmin", "Webmin, or NDMP backup", "https://webmin.com/docs/modules/webmin-configuration/",
+                   "webmin"),
+    # Not registered, from here to the end.
+    10243: Service("wmp-sharing", "Windows Media Player network sharing",
+                   "https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wmp/"
+                   "firewall-port-registry-settings"),
+    10250: Service("kubelet", "Kubernetes kubelet API", KUBERNETES),
+    15672: Service("rabbitmq-mgmt", "RabbitMQ management interface", RABBITMQ),
+    18333: Service("bitcoin-testnet", "Bitcoin peer, test network", BITCOIN),
+    25565: Service("minecraft", "Minecraft server", "https://minecraft.wiki/w/Server.properties"),
+    25672: Service("rabbitmq-dist", "RabbitMQ inter-node communication", RABBITMQ),
+    27018: Service("mongodb-shard", "MongoDB shard server", MONGODB),
+    27019: Service("mongodb-config", "MongoDB config server", MONGODB),
+    37777: Service("dahua", "Dahua video recorder",
+                   "https://www.dahuatech.com/asset/upload/uploads/soft/20181107/"
+                   "Dahua-Network-Video-Server-Users-Manual-V1.1.1.pdf"),
+    49152: Service("upnp", "UPnP device (portable UPnP SDK)",
+                   "https://github.com/pupnp/pupnp/blob/branch-1.14.x/upnp/src/genlib/miniserver/miniserver.c"),
+    55443: Service("yeelight", "Yeelight local control",
+                   "https://www.yeelight.com/download/Yeelight_Inter-Operation_Spec.pdf"),
+    62078: Service("lockdownd", "Apple device pairing and sync (iPhone, iPad)", APPLE),
 }
 
 # How a client probes a port: "http" and "https" ports are asked for a page,
@@ -117,20 +273,22 @@ UNREGISTERED = {
 # text says which are web ports; these are, and it does not say so.
 WEB = {
     631: "http",      # IPP is carried over HTTP (RFC 8010).
+    5800: "http",
     8000: "http",
+    8096: "http",
     8888: "http",
+    8920: "https",
     10000: "https",   # Webmin.
 }
 
 # Words a description uses for a port's service besides its registered name.
-WEB_WORDS = r"https?|httpd|web|webserver|soap"
 SPOKEN = {
     20: "ftp", 21: "ftps?|sftp", 22: "sshd?|openssh|dropbear|sftp", 23: "telnetd?", 25: "smtp|exim",
     53: "dns", 69: "tftp", 80: WEB_WORDS, 102: r"s7|cotp|mms|iso.on.tcp", 110: "pop3?",
     111: "rpcbind|portmapper", 135: r"ms.?rpc|dcom", 139: "netbios|smb|samba", 143: "imap4?",
     389: "ldap", 443: WEB_WORDS + "|tls|ssl", 445: "smb[0-9]?|cifs|samba", 502: "modbus",
     515: "lp[dr]", 548: "afp|netatalk|dsi", 554: "rtsp", 631: "ipps?|cups", 636: "ldaps?",
-    873: "rsyncd?", 1099: "rmi", 1433: "mssql|sql server|tds", 1521: "oracle", 1723: "pptp",
+    873: "rsyncd?", 1433: "mssql|sql server|tds", 1521: "oracle", 1723: "pptp",
     1883: "mqtt", 1935: "rtmp", 2049: "nfsd?", 2375: "docker", 2376: "docker",
     3306: "mysql|mariadb", 3389: "rdp|remote desktop", 5060: "sip", 5061: "sips?", 5222: "xmpp",
     5432: "postgres(?:ql)?", 5672: "amqp", 5900: "vnc|rfb", 6379: "redis",
@@ -145,10 +303,15 @@ DYNAMIC = 49152
 HIGH = 8
 WEB_SERVERS = (80, 443)
 LISTED_ELSEWHERE = HIGH - 1
-# A client takes a scan of more ports than this for a sweep of the whole range,
-# and allows such a device four times as many open ports before it calls the
-# result an anomaly (flodbadd device_info.rs, DEEP_PROBE_BREADTH_THRESHOLD).
-MOST_PORTS = 8192
+# A client probes every listed port on every host, within a time that grows with
+# their number: the list is not to become longer than the one clients had in 2026.
+MOST_PORTS = 5099
+
+# IANA's registrations carry a date since 2002, and the ports below 1024 were
+# assigned by a stricter procedure: age says nothing against those.
+SYSTEM = 1024
+UNUSED = re.compile(r"^discard$|\breserved\b|\(historic\)", re.I)
+LICENCE_MANAGER = re.compile(r"\blicen[sc]e\b|elmd\b|licman\b|lmgr\b|(?:^|[-_ ])s?lmd?\b", re.I)
 
 # A port number: not a part of a version or an address ("4.0.0"), nor a range.
 NUMBER = r"(?<![\d.])\d{1,5}(?!\d|\.\d|\s*(?:-|–|to|through)\s*\d)"
@@ -173,6 +336,9 @@ WEB_PORTS = re.compile(
     rf"ports?\s+(?P<list>{NUMBER}(?:(?:\s*,\s*|\s+and\s+|\s+or\s+){NUMBER})*)"
     rf"|\bports?\s+(?P<list2>{NUMBER})\s*\(https?\)", re.I)
 
+# QUIC runs over UDP.
+OVER_UDP = re.compile(r"\b(?:udp|quic|dtls)\b", re.I)
+
 SENTENCE = re.compile(r"(?<=[.!?;])\s+(?=[A-Z0-9\"'(`*])")
 NOT_REACHED = re.compile(
     r"\blocal[- ]?host\b|\bloopback\b|\b127\.0\.0\.\d|::1\b"
@@ -187,25 +353,54 @@ REACHED = re.compile(
     r"|\binterface\b|\bendpoints?\b|\bbinds?\b|\bbound\b|\breachable\b", re.I)
 
 
+class Registration(NamedTuple):
+    name: str
+    description: str
+    transport: str
+    contact: str
+    dated: bool       # It has a date, or a document that defines it.
+
+
 def read_registry(text):
-    """port -> every (name, description) registered for its first transport of TRANSPORTS."""
+    """port -> the registrations of its first transport of TRANSPORTS."""
     rows = csv.DictReader(io.StringIO(text, newline=""))
     if not REGISTRY_COLUMNS <= set(rows.fieldnames or ()):
         raise BuildError("the port registry has not the expected columns: {}".format(rows.fieldnames))
     found = {}
     for row in rows:
-        name, transport = row["Service Name"], row["Transport Protocol"]
         ports = re.fullmatch(r"(\d+)(?:-(\d+))?", row["Port Number"] or "")
-        if not name or not ports or transport not in TRANSPORTS:
+        if not row["Service Name"] or not ports or row["Transport Protocol"] not in TRANSPORTS:
             continue
-        description = REPLACES.sub("", " ".join((row["Description"] or "").split()))
+        registration = Registration(
+            row["Service Name"], REPLACES.sub("", " ".join((row["Description"] or "").split())),
+            row["Transport Protocol"], (row["Contact"] or row["Assignee"] or "").strip(),
+            any(row[field] for field in ("Registration Date", "Modification Date", "Reference")))
         for port in range(int(ports.group(1)), int(ports.group(2) or ports.group(1)) + 1):
-            found.setdefault(port, {}).setdefault(transport, []).append((name, description))
+            found.setdefault(port, {}).setdefault(registration.transport, []).append(registration)
     if len(found) < REGISTRY_FLOOR:
         raise BuildError("the port registry names {} ports, a complete one at least {}".format(
             len(found), REGISTRY_FLOOR))
     return {port: next(names[transport] for transport in TRANSPORTS if transport in names)
             for port, names in found.items()}
+
+
+def left_out(port, registry):
+    """Why a registered port is not worth a probe on every host, or None (see the head of this file)."""
+    names = registry[port]
+    if names[0].transport != "tcp":
+        return "not registered for TCP"
+    if all(UNUSED.search(name.name) or UNUSED.search(name.description) for name in names):
+        return "discard, reserved or historic"
+    if port < SYSTEM or any(name.dated for name in names):
+        return None
+    if not names[0].contact:
+        return "undated, nobody to contact"
+    before = registry.get(port - 1, names)[0]
+    if port - 1 in registry and before.transport == "tcp" and before.contact == names[0].contact:
+        return "undated, continues its registrant's run of ports"
+    if any(LICENCE_MANAGER.search(name.name) or LICENCE_MANAGER.search(name.description) for name in names):
+        return "undated, a licence manager"
+    return None
 
 
 def load_registry(source):
@@ -217,53 +412,60 @@ def load_registry(source):
         return read_registry(registry.read())
 
 
-def service(port, registry):
-    """(name, description) of a port; ("", "") when nobody names it.
+def registered(port, registry):
+    """(name, description) of a port in the registry; ("", "") when it is not there.
 
     The first registered name that has a description, and the name itself where
     no row has one: a client takes an empty description for a port without a
     service.
     """
     if port not in registry:
-        return UNREGISTERED.get(port, ("", ""))
+        return "", ""
     names = registry[port]
-    name, description = next(
-        (row for row in names if row[0] == IN_USE.get(port)),
-        next((row for row in names if row[1]), names[0]))
-    return name, (description or name).replace('"', "'")
+    found = next((row for row in names if row.name == IN_USE.get(port)),
+                 next((row for row in names if row.description), names[0]))
+    return found.name, (found.description or found.name).replace('"', "'")
 
 
-def protocol(port, description):
+def service(port, registry):
+    """(name, description) a client shows for a port: ours, or the registry's."""
+    name, description = registered(port, registry)
+    ours = SERVICES.get(port)
+    return (ours.name or name, ours.text or description) if ours else (name, description)
+
+
+def protocol(port, registry):
     if port in WEB:
         return WEB[port]
+    description = registered(port, registry)[1]
     for web in ("http", "https"):
         if re.search(rf"\b{web}\b", description, re.I):
             return web
     return "tcp"
 
 
-def tcp_ports(description):
-    """Yield (port, start, end) of each port the text writes as a TCP port."""
+def written_ports(description):
+    """Yield (port, start, end, tcp) of each port the text writes; tcp is None where no transport is said."""
     def is_tcp(*tags):
         """The nearest tag that names a transport decides."""
         for tag in tags:
             if tag and re.search(TRANSPORT, tag, re.I):
                 return "tcp" in tag.lower()
-        return False
+        return None
     for match in PORTS.finditer(description):
         for item in LISTED.finditer(match.group("list")):
             last = item.end() == len(match.group("list"))
-            if is_tcp(item.group("after"), item.group("before"),
-                      match.group("after") if last else None,
-                      match.group("between"), match.group("before")):
-                yield int(item.group("port")), match.start(), match.end()
+            yield (int(item.group("port")), match.start(), match.end(),
+                   is_tcp(item.group("after"), item.group("before"),
+                          match.group("after") if last else None,
+                          match.group("between"), match.group("before")))
     for match in SHORT.finditer(description):
-        if is_tcp(match.group("before"), match.group("after")):
-            yield int(match.group("port") or match.group("port2")), match.start(), match.end()
+        yield (int(match.group("port") or match.group("port2")), match.start(), match.end(),
+               is_tcp(match.group("before"), match.group("after")))
     for match in WEB_PORTS.finditer(description):
         for port in re.findall(r"\d+", match.group("list") or match.group("list2")):
             if int(port) in WEB_SERVERS:
-                yield int(port), match.start(), match.end()
+                yield int(port), match.start(), match.end(), True
 
 
 def sentence(text, start, end):
@@ -283,11 +485,19 @@ def says(word):
     return r"[\W_]?".join(letters) if len(letters) > 1 else None
 
 
+def has_word(words, text):
+    return any(re.search(rf"(?<![a-z0-9])(?:{word})(?![a-z0-9])", text, re.I) for word in words if word)
+
+
+def default_words(port):
+    """How a record names what uses the port by default, "" where SERVICES does not say."""
+    return SERVICES[port].words if port in SERVICES else ""
+
+
 def names_service(port, registry, description):
-    """Whether the text names the service registered for the port."""
-    words = [says(name) for name, _ in registry[port]] + [SPOKEN.get(port)]
-    return any(re.search(rf"(?<![a-z0-9])(?:{word})(?![a-z0-9])", description, re.I)
-               for word in words if word)
+    """Whether the text names the service of the port."""
+    return has_word([says(row.name) for row in registry[port]] + [SPOKEN.get(port), default_words(port)],
+                    description)
 
 
 def ports_of(description, vendors, registry):
@@ -296,13 +506,19 @@ def ports_of(description, vendors, registry):
     if set(vendors) == {"Linux"}:
         return set()
     found = set()
-    for port, start, end in tcp_ports(description):
+    for port, start, end, tcp in written_ports(description):
         if port in found or not 0 < port < DYNAMIC:
             continue
         said = sentence(description, start, end)
         if NOT_REACHED.search(said):
             continue
-        if names_service(port, registry, description) if port in registry else REACHED.search(said):
+        if tcp is None:
+            linked = has_word([default_words(port)], said) and not OVER_UDP.search(said)
+        elif port in registry:
+            linked = tcp and names_service(port, registry, description)
+        else:
+            linked = tcp and REACHED.search(said)
+        if linked:
             found.add(port)
     return found
 
@@ -314,6 +530,7 @@ def build(registry, records, profile_ports=()):
     declared vendors); `profile_ports` are the ports the device profiles read,
     which a scan has to probe.
     """
+    kept = {port for port in registry if not left_out(port, registry)}
     descriptions = {}
     listed = {}                       # port -> CVE names
     for cve, description, vendors in records:
@@ -321,7 +538,8 @@ def build(registry, records, profile_ports=()):
             descriptions[cve] = description
             listed.setdefault(port, []).append(cve)
     entries = []
-    for port in sorted(set(registry) | set(UNREGISTERED) | set(listed) | set(profile_ports)):
+    kept |= set(IN_USE) | set(SERVICES) | set(WEB) | set(SPOKEN)
+    for port in sorted(kept | set(listed) | set(profile_ports)):
         if port == 0:
             continue
         name, text = service(port, registry)
@@ -332,7 +550,7 @@ def build(registry, records, profile_ports=()):
             "port": port,
             "name": name,
             "description": text,
-            "protocol": protocol(port, text),
+            "protocol": protocol(port, registry),
             "count": len(cves),
             "vulnerabilities": [vulns_db.row(cve, descriptions[cve]) for cve in cves],
         })
@@ -362,7 +580,7 @@ def check(entries, present, accept_large_change):
     vulns_db.check_size("ports with records", sum(1 for entry in entries if entry["count"]),
                         sum(1 for entry in was if entry["vulnerabilities"]), accept_large_change)
     if len(entries) > MOST_PORTS:
-        raise BuildError("{} ports: a client takes more than {} for a sweep of the whole range".format(
+        raise BuildError("{} ports: a client probes each of them on every host, at most {}".format(
             len(entries), MOST_PORTS))
     counts = {entry["port"]: entry["count"] for entry in entries}
     if counts.get(80, 0) < HIGH:
@@ -386,7 +604,9 @@ def main():
         with open(args.profiles) as profiles:
             wanted = profile_ports(json.load(profiles))
         registry = load_registry(args.registry)
-        print("Loaded the names of {} ports.".format(len(registry)))
+        print("Loaded the names of {} ports. Left out unless in use:".format(len(registry)))
+        for reason, ports in Counter(filter(None, (left_out(port, registry) for port in registry))).items():
+            print("  {:5} {}".format(ports, reason))
         with tempfile.TemporaryDirectory() as scratch:
             archive = args.cve_archive or cve_list.download(scratch)
             entries = build(registry, cve_list.records(
