@@ -1,7 +1,7 @@
 {
     "date": "December 29th 2026",
     "notice": "Copyright \u00a9 1999-2026, The MITRE Corporation. CVE is a trademark and the CVE logo is a registered trademark of The MITRE Corporation. CVE Usage: MITRE hereby grants you a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Common Vulnerabilities and Exposures (CVE\u2122). Any copy you make for such purposes is authorized provided that you reproduce MITRE's copyright designation and this license in any such copy.",
-    "signature": "e7cbe1b5c21a7537cc8590d8acdd075edbddde50eb508685e43c4da1c2afaef9",
+    "signature": "1e5d59499d89e223513e0a9f0979572ef9061b65113157afcccd5279be6f8ed3",
     "vulnerabilities": [
         {
             "count": 0,
@@ -793,6 +793,14 @@
                     "name": "CVE-2026-121687"
                 }
             ]
+        },
+        {
+            "count": 0,
+            "description": "HTTP alternate (Nginx Proxy Manager)",
+            "name": "http-alt",
+            "port": 81,
+            "protocol": "tcp",
+            "vulnerabilities": []
         },
         {
             "count": 0,
@@ -8968,6 +8976,14 @@
             "description": "Oracle Database listener",
             "name": "oracle",
             "port": 1521,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "Ingres lock, or a shell left by an intruder",
+            "name": "ingreslock",
+            "port": 1524,
             "protocol": "tcp",
             "vulnerabilities": []
         },
@@ -25845,6 +25861,14 @@
         },
         {
             "count": 0,
+            "description": "HTTP alternate (Angular development server)",
+            "name": "http-alt",
+            "port": 4200,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
             "description": "Corel CCam",
             "name": "corelccam",
             "port": 4300,
@@ -27249,6 +27273,14 @@
             "description": "Trinity Trust Network Node Communication",
             "name": "trinity-dist",
             "port": 4711,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "PulseAudio sound server",
+            "name": "pulseaudio",
+            "port": 4713,
             "protocol": "tcp",
             "vulnerabilities": []
         },
@@ -30094,6 +30126,14 @@
         },
         {
             "count": 0,
+            "description": "HTTP alternate (n8n)",
+            "name": "http-alt",
+            "port": 5678,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
             "description": "Direct Cable Connect Manager",
             "name": "dccm",
             "port": 5679,
@@ -30774,6 +30814,22 @@
         },
         {
             "count": 0,
+            "description": "HTTP alternate (TensorBoard, Storybook)",
+            "name": "http-alt",
+            "port": 6006,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "ESPHome device API",
+            "name": "esphome",
+            "port": 6053,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
             "description": "NDL-AHP-SVC",
             "name": "ndl-ahp-svc",
             "port": 6064,
@@ -30873,6 +30929,14 @@
             "description": "iConstruct Server",
             "name": "iconstructsrv",
             "port": 6077,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "HTTP alternate (noVNC)",
+            "name": "http-alt",
+            "port": 6080,
             "protocol": "tcp",
             "vulnerabilities": []
         },
@@ -34284,6 +34348,14 @@
         },
         {
             "count": 0,
+            "description": "HTTP alternate (TeamCity)",
+            "name": "http-alt",
+            "port": 8111,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
             "description": "MTL8000 Matrix",
             "name": "mtl8000-matrix",
             "port": 8115,
@@ -34399,6 +34471,14 @@
             "description": "Patrol",
             "name": "patrol",
             "port": 8160,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "HTTP alternate (ActiveMQ console)",
+            "name": "http-alt",
+            "port": 8161,
             "protocol": "tcp",
             "vulnerabilities": []
         },
@@ -34655,6 +34735,14 @@
             "description": "M2m Services",
             "name": "m2mservices",
             "port": 8383,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "Syncthing web interface",
+            "name": "syncthing",
+            "port": 8384,
             "protocol": "tcp",
             "vulnerabilities": []
         },
@@ -36127,6 +36215,22 @@
         },
         {
             "count": 0,
+            "description": "Video recorder, maker's console",
+            "name": "dvr-console",
+            "port": 9527,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "Video recorder, maker's console",
+            "name": "dvr-console",
+            "port": 9530,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
             "description": "Management Suite Remote Control",
             "name": "mngsuite",
             "port": 9535,
@@ -36606,6 +36710,14 @@
             "vulnerabilities": []
         },
         {
+            "count": 0,
+            "description": "TP-Link smart home device",
+            "name": "tplink-kasa",
+            "port": 9999,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
             "count": 1,
             "description": "Webmin, or NDMP backup",
             "name": "webmin",
@@ -36999,6 +37111,14 @@
             "description": "Apple Document Sharing Service",
             "name": "serverdocs",
             "port": 10548,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "RTSP alternate (IP cameras)",
+            "name": "rtsp-alt",
+            "port": 10554,
             "protocol": "tcp",
             "vulnerabilities": []
         },
@@ -37527,6 +37647,14 @@
             "description": "Italk Chat System",
             "name": "italk",
             "port": 12345,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "NetBus back door",
+            "name": "netbus",
+            "port": 12346,
             "protocol": "tcp",
             "vulnerabilities": []
         },
@@ -39708,6 +39836,14 @@
         },
         {
             "count": 0,
+            "description": "Test interface left in routers",
+            "name": "router-backdoor",
+            "port": 32764,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
             "description": "FileNet BPM WS-ReliableMessaging Client",
             "name": "filenet-powsrm",
             "port": 32767,
@@ -40079,6 +40215,14 @@
             "description": "KastenX Pipe",
             "name": "kastenxpipe",
             "port": 36865,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "Remote management of Huawei home routers",
+            "name": "huawei-hg532",
+            "port": 37215,
             "protocol": "tcp",
             "vulnerabilities": []
         },
@@ -40732,9 +40876,25 @@
         },
         {
             "count": 0,
+            "description": "Jenkins, connection of its agents",
+            "name": "jenkins-agent",
+            "port": 50000,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
             "description": "Yeelight local control",
             "name": "yeelight",
             "port": 55443,
+            "protocol": "tcp",
+            "vulnerabilities": []
+        },
+        {
+            "count": 0,
+            "description": "ES File Explorer (Android)",
+            "name": "es-explorer",
+            "port": 59777,
             "protocol": "tcp",
             "vulnerabilities": []
         },

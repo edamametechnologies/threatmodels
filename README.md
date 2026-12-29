@@ -78,7 +78,7 @@ The rule chooses precision over coverage. A record that names a port without "TC
 
 | | April 2026 | December 29th 2026 |
 |---|---|---|
-| ports | 5,099 | 5,001 |
+| ports | 5,099 | 5,021 |
 | ports with records | 77 | 15 (12 of the 77, and 548, 1069 and 4307) |
 | records, one row per port | 154 | 180 (143 of them on 80 and 443) |
 

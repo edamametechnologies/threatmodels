@@ -141,6 +141,8 @@ WEB_WORDS = r"https?|httpd|web|webserver|soap"
 # keeps the port in the list; how the port is probed (WEB, protocol) and the
 # registered names a record may use do not depend on it.
 SERVICES = {
+    # Not registered: 81.
+    81: Service("http-alt", "HTTP alternate (Nginx Proxy Manager)", "https://nginxproxymanager.com/guide/"),
     111: Service("rpcbind", "ONC RPC port mapper (rpcbind)", "https://www.rfc-editor.org/rfc/rfc1833"),
     113: Service("ident", "Identification Protocol (ident)", "https://www.rfc-editor.org/rfc/rfc1413"),
     135: Service("ms-rpc", "Microsoft RPC endpoint mapper", MICROSOFT),
@@ -152,6 +154,8 @@ SERVICES = {
     1521: Service("oracle", "Oracle Database listener",
                   "https://docs.oracle.com/en/database/oracle/oracle-database/19/netag/"
                   "configuring-and-administering-oracle-net-listener.html"),
+    1524: Service("ingreslock", "Ingres lock, or a shell left by an intruder",
+                  "https://docs.rapid7.com/metasploit/metasploitable-2-exploitability-guide/"),
     1935: Service("rtmp", "Real-Time Messaging Protocol (RTMP)", "https://ffmpeg.org/ffmpeg-protocols.html"),
     2103: Service("", "Microsoft Message Queuing", MICROSOFT),
     2181: Service("zookeeper", "Apache ZooKeeper", "https://zookeeper.apache.org/doc/r3.9.4/zookeeperStarted.html"),
@@ -170,8 +174,11 @@ SERVICES = {
     3283: Service("", "Apple Remote Desktop", APPLE),
     3389: Service("", "Remote Desktop (RDP)", MICROSOFT),
     4190: Service("", "", "https://www.rfc-editor.org/rfc/rfc5804"),
+    4200: Service("http-alt", "HTTP alternate (Angular development server)", "https://angular.dev/cli/serve"),
     4444: Service("selenium", "Selenium Grid (WebDriver)",
                   "https://www.selenium.dev/documentation/grid/getting_started/", "selenium|web ?driver"),
+    4713: Service("pulseaudio", "PulseAudio sound server",
+                  "https://www.freedesktop.org/wiki/Software/PulseAudio/Documentation/User/Network/"),
     4848: Service("", "GlassFish administration", "https://glassfish.org/docs/latest/quick-start-guide.html"),
     5000: Service("http-alt", "HTTP alternate (Synology DSM), AirPlay", SYNOLOGY + " " + APPLE),
     5001: Service("https-alt", "HTTPS alternate (Synology DSM)", SYNOLOGY),
@@ -179,6 +186,8 @@ SERVICES = {
     5555: Service("adb", "Android Debug Bridge (ADB)", "https://developer.android.com/tools/adb"),
     5601: Service("kibana", "Kibana",
                   "https://www.elastic.co/docs/reference/kibana/configuration-reference/general-settings"),
+    5678: Service("http-alt", "HTTP alternate (n8n)",
+                  "https://docs.n8n.io/hosting/configuration/environment-variables/deployment/"),
     # Not registered: 5800, 5901 and 5902 (5903 is, for another service).
     5800: Service("vnc-web", "VNC viewer in a web page (TightVNC)",
                   "https://www.tightvnc.com/doc/win/TightVNC_for_Windows-Installation_and_Getting_Started.pdf"),
@@ -191,6 +200,13 @@ SERVICES = {
                   "ports-used-by-teamviewer/"),
     5988: Service("", "", DMTF),
     5989: Service("", "", DMTF),
+    # 6006 and 6053 are in the range registered for X11's displays, which seldom listen today.
+    6006: Service("http-alt", "HTTP alternate (TensorBoard, Storybook)",
+                  "https://github.com/tensorflow/tensorboard/blob/master/README.md "
+                  "https://storybook.js.org/docs/api/cli-options"),
+    6053: Service("esphome", "ESPHome device API", "https://esphome.io/components/api.html"),
+    6080: Service("http-alt", "HTTP alternate (noVNC)",
+                  "https://github.com/novnc/noVNC/blob/master/utils/novnc_proxy"),
     6443: Service("kubernetes", "Kubernetes API server", KUBERNETES),
     6543: Service("mythtv", "MythTV backend", MYTHTV),
     6544: Service("mythtv", "MythTV backend, status page", MYTHTV),
@@ -216,12 +232,17 @@ SERVICES = {
                   "https://help.splunk.com/en/splunk-enterprise/administer/admin-manual/10.2/"
                   "start-splunk-enterprise-and-perform-initial-tasks/change-default-values"),
     8096: Service("jellyfin", "Jellyfin media server", JELLYFIN),
+    8111: Service("http-alt", "HTTP alternate (TeamCity)",
+                  "https://www.jetbrains.com/help/teamcity/configure-server-installation.html"),
     8123: Service("home-assistant", "Home Assistant", "https://www.home-assistant.io/integrations/http/"),
+    8161: Service("http-alt", "HTTP alternate (ActiveMQ console)",
+                  "https://activemq.apache.org/components/classic/documentation/web-console"),
     8200: Service("http-alt", "HTTP alternate (MiniDLNA, HashiCorp Vault)",
                   "https://github.com/azatoth/minidlna/blob/master/minidlna.conf "
                   "https://developer.hashicorp.com/vault/docs/configuration/listener/tcp"),
     8291: Service("winbox", "MikroTik RouterOS WinBox", MIKROTIK),
     8333: Service("bitcoin", "Bitcoin peer", BITCOIN),
+    8384: Service("syncthing", "Syncthing web interface", "https://docs.syncthing.net/users/firewall.html"),
     8443: Service("https-alt", "HTTPS alternate", "https://tomcat.apache.org/tomcat-9.0-doc/ssl-howto.html",
                   WEB_WORDS),
     8501: Service("http-alt", "HTTP alternate (Streamlit)",
@@ -254,6 +275,11 @@ SERVICES = {
     9300: Service("elasticsearch", "Elasticsearch, between nodes", ELASTIC),
     9443: Service("https-alt", "HTTPS alternate (Portainer)",
                   "https://docs.portainer.io/start/install-ce/server/docker/linux"),
+    # Not registered: 9527 and 9530, consoles in the firmware of many recorders and cameras.
+    9527: Service("dvr-console", "Video recorder, maker's console", "https://github.com/tothi/pwn-hisilicon-dvr"),
+    9530: Service("dvr-console", "Video recorder, maker's console", "https://habr.com/en/articles/486856/"),
+    9999: Service("tplink-kasa", "TP-Link smart home device",
+                  "https://github.com/softScheck/tplink-smartplug/blob/master/README.md"),
     10000: Service("webmin", "Webmin, or NDMP backup", "https://webmin.com/docs/modules/webmin-configuration/",
                    "webmin"),
     # Not registered, from here to the end.
@@ -261,19 +287,29 @@ SERVICES = {
                    "https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wmp/"
                    "firewall-port-registry-settings"),
     10250: Service("kubelet", "Kubernetes kubelet API", KUBERNETES),
+    10554: Service("rtsp-alt", "RTSP alternate (IP cameras)",
+                   "https://pierrekim.github.io/blog/2017-03-08-camera-goahead-0day.html"),
+    12346: Service("netbus", "NetBus back door", "https://en.wikipedia.org/wiki/NetBus"),
     15672: Service("rabbitmq-mgmt", "RabbitMQ management interface", RABBITMQ),
     18333: Service("bitcoin-testnet", "Bitcoin peer, test network", BITCOIN),
     25565: Service("minecraft", "Minecraft server", "https://minecraft.wiki/w/Server.properties"),
     25672: Service("rabbitmq-dist", "RabbitMQ inter-node communication", RABBITMQ),
     27018: Service("mongodb-shard", "MongoDB shard server", MONGODB),
     27019: Service("mongodb-config", "MongoDB config server", MONGODB),
+    32764: Service("router-backdoor", "Test interface left in routers",
+                   "https://www.cve.org/CVERecord?id=CVE-2014-0659"),
+    37215: Service("huawei-hg532", "Remote management of Huawei home routers",
+                   "https://www.cve.org/CVERecord?id=CVE-2017-17215"),
     37777: Service("dahua", "Dahua video recorder",
                    "https://www.dahuatech.com/asset/upload/uploads/soft/20181107/"
                    "Dahua-Network-Video-Server-Users-Manual-V1.1.1.pdf"),
     49152: Service("upnp", "UPnP device (portable UPnP SDK)",
                    "https://github.com/pupnp/pupnp/blob/branch-1.14.x/upnp/src/genlib/miniserver/miniserver.c"),
+    50000: Service("jenkins-agent", "Jenkins, connection of its agents",
+                   "https://github.com/jenkinsci/docker/blob/master/README.md"),
     55443: Service("yeelight", "Yeelight local control",
                    "https://www.yeelight.com/download/Yeelight_Inter-Operation_Spec.pdf"),
+    59777: Service("es-explorer", "ES File Explorer (Android)", "https://www.cve.org/CVERecord?id=CVE-2019-6447"),
     62078: Service("lockdownd", "Apple device pairing and sync (iPhone, iPad)", APPLE),
 }
 

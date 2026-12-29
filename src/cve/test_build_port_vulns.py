@@ -341,7 +341,8 @@ class WhatAnswers(unittest.TestCase):
     def test_a_port_several_products_share_says_nothing(self):
         for port, text, product in (
                 (9000, "The cslistener service of ClickHouse listens on TCP port {}.", "ClickHouse"),
-                (9091, "The xmltec-xmlmail service of Milvus listens on TCP port {}.", "Milvus")):
+                (9091, "The xmltec-xmlmail service of Milvus listens on TCP port {}.", "Milvus"),
+                (81, "The web service listens on TCP port {}.", "Nginx Proxy Manager")):
             self.assertIn(product, builder.SERVICES[port].text)
             self.assertFalse(self.linked(port, text, product), port)
 
@@ -572,6 +573,12 @@ class Published(unittest.TestCase):
                       if self.by_port.get(port, {"count": 0})["count"]}
             self.assertLess(max(listed.values(), default=0), builder.HIGH, device)
             self.assertLess(len(listed), 3, (device, listed))
+
+    def test_ports_devices_have_open_are_probed(self):
+        # Recorders, cameras, routers and smart plugs, development tools, and what an intruder leaves.
+        for port in (81, 1524, 4200, 4713, 5678, 6006, 6053, 6080, 8111, 8161, 8384, 9527, 9530, 9999, 10554,
+                     12345, 12346, 31337, 32764, 34567, 37215, 50000, 59777):
+            self.assertTrue(self.by_port[port]["name"], port)
 
     def validate(self, name, change):
         """The validator on a copy of a published file, signed again after `change`."""
