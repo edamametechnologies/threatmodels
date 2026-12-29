@@ -899,10 +899,13 @@
       "to_measure": [
         "The image of the native release and of the copy an editor extension or the desktop application ships, on each platform.",
         "The command line of the package form once it has named itself.",
-        "Whether another program starts it again after a stop, and how soon."
+        "Whether another program starts it again after a stop, and how soon.",
+        "On Windows the process is ended at once, without a request to quit: what an interrupted session loses was not measured."
       ],
       "validated_platforms": [
-        "macos"
+        "linux",
+        "macos",
+        "windows"
       ]
     },
     "claude_desktop": {
@@ -1062,10 +1065,13 @@
       ],
       "to_measure": [
         "The desktop application: which of its processes run the agent, and whether it starts them again after a stop.",
-        "The image of the package form's native program on each platform."
+        "The image of the package form's native program on each platform.",
+        "On Windows the process is ended at once, without a request to quit: what an interrupted session loses was not measured."
       ],
       "validated_platforms": [
-        "macos"
+        "linux",
+        "macos",
+        "windows"
       ]
     },
     "cursor": {
@@ -1116,11 +1122,15 @@
       "to_measure": [
         "Whether the editor closes its windows and its other processes when asked to quit, within the grace period, and keeps unsaved files.",
         "What tells the process that runs the agent from the editor's other processes, and whether the agent's commands in a terminal end with it, so that the editor need not be closed.",
-        "The image of the editor on each Linux packaging and on Windows.",
-        "The terminal agent, which has no entry."
+        "The image of the editor installed from a Linux package: on Linux only the AppImage was measured.",
+        "The terminal agent, which has no entry.",
+        "On Windows the editor is ended at once, without a request to quit: on one machine, with two releases of the editor and its default settings, an untitled document and an unsaved edit came back at the next start; work of the last second before the stop, notebooks and the chat input were not measured, and the editor's helper programs did not run there.",
+        "On macOS the stop was measured on an application named Cursor.app; one installed from the vendor's current download carries another name, and its stop was not measured under that name."
       ],
       "validated_platforms": [
-        "macos"
+        "linux",
+        "macos",
+        "windows"
       ]
     },
     "hermes": {
@@ -1484,7 +1494,7 @@
       "title": "Investigate prompt-injection bait"
     }
   ],
-  "date": "December 29th 2026",
+  "date": "December 30th 2026",
   "delegation_markers": {
     "spawn_goal_keys": [
       "description",
@@ -2378,7 +2388,7 @@
       "per_marker": false
     }
   ],
-  "signature": "70f326ea5b61af038f6e4e0182759f2fc0d55e0ea1dc0cd8239c8b82d25107c9",
+  "signature": "63a314dd15e13187389138d6d3c5376200f9717ac3c4b792f599cf945d0c9407",
   "transcript_capture": {
     "creation_reorder_ms": 1000,
     "creation_time_slack_ms": 2000,
