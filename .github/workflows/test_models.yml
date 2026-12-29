@@ -271,11 +271,10 @@ jobs:
         uses: jirutka/setup-alpine@ae3b3ddba35054804fc4a3507b519fa7e8152050 # v1.4.1
         with:
           # Pin the Alpine release so the bundled Python stays on a version
-          # that has prebuilt musllinux wheels for our pinned deps. The
-          # default (latest-stable) rolled to Python 3.14, for which
-          # aiohttp==3.9.0 has no musllinux wheel and does not build from
-          # source (3.9.0 predates the 3.14 C API), breaking the gate.
-          # v3.21 ships Python 3.12 (aiohttp 3.9.0 has cp312 musllinux wheels).
+          # that has prebuilt musllinux wheels for the pinned cryptography
+          # and its cffi (requirements.txt), and whose C API the pinned PyYAML
+          # builds against where it has no wheel. v3.21 ships Python 3.12; the
+          # default (latest-stable) moves to a new Python before the pins do.
           branch: v3.21
           arch: ${{ matrix.arch }}
           apk-tools-url: ${{ steps.apk_static.outputs.url }}
