@@ -1,7 +1,7 @@
 {
   "branch": "main",
   "files": {
-    "agent-visibility-params-db.json": "4682195db93d9ba84bfa082526742a3bfcfae7472d22c628b7304e39956b9f2e",
+    "agent-visibility-params-db.json": "17e6575d712010a9626426a68af93c54a829e232edf970a08dded97fab54566f",
     "blacklists-db.json": "009cd89d2f86af20bd8b9344906301cb7b214bae1dda005970ff9414ecdd30b8",
     "consent/ai-failure-export-EN.md": "66cf2acfc68965d64f1f6a8f631788f21022cab4271c2b50f7c1b76a0f9c3b34",
     "consent/ai-failure-export-FR.md": "d7382688329fc2746a6736df6d07b86888fb552068767a75f2df7286fcd5ad77",
@@ -34,7 +34,7 @@
     "consent/user-feedback-FR.md": "90206a5d6bd9d2ec5196ab1fe4e284212e22b7826e899f5899be12d97421f46f",
     "consent/vulnerability-feedback-EN.md": "1700ecf8def48968a1f868f40170fc47195280f59ff575e06bd83fadf07d129e",
     "consent/vulnerability-feedback-FR.md": "fdc3d6a7f2bcf8546afab915436507ce147df57a07b56ba2b133e16a14d39dbb",
-    "cve-detection-params-db.json": "f1c1e476d4bd1d9e30dc01fefd460bcb47cd0bf39273c626cf0580bb571001a3",
+    "cve-detection-params-db.json": "233781459021580b7c7e46125b5b5d5aca6c91894cd8fd053764e8dfe6c23a4e",
     "lanscan-port-vulns-db.json": "b705baa638292429b9f3187510349077f23150cf4f4e269190e2d1b1768c4706",
     "lanscan-profiles-db.json": "b4f73dfb2e0381e9a894e24e42c8c552904deb0ce33cfff4ef08fbb5c3b1e301",
     "lanscan-vendor-vulns-db.json": "100e43da51098d35c83cd1a4276643de71c0137e200180747a24663d23e4b93a",
@@ -43,7 +43,7 @@
     "whitelists-db.json": "6b6db913a959c5bc23373ba8b577c31ec7bdf7387177ec04b2ee0c916f675779"
   },
   "format": 1,
-  "issued_at": "2026-12-29T11:00:19Z",
+  "issued_at": "2026-12-29T18:10:24Z",
   "scope": "data",
-  "sequence": 1798542019
+  "sequence": 1798567824
 }
