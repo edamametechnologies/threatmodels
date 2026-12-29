@@ -243,25 +243,31 @@ class Sources(unittest.TestCase):
             builder.read_registry(HEADER + ROWS)
 
     def test_a_result_that_is_not_a_rebuild_is_refused(self):
-        def entries(rows, web=8):
-            return [{"port": 22, "count": rows, "vulnerabilities": [{}] * rows},
-                    {"port": 80, "count": web, "vulnerabilities": [{}] * web}]
-        present = {"vulnerabilities": entries(100)}
+        def entries(linked, web=8, ports=100):
+            """`ports` ports: 80 with `web` records, and `linked` others with one."""
+            found = [{"port": 80, "count": web, "vulnerabilities": [{}] * web}]
+            for port in range(1001, 1000 + ports):
+                rows = int(port <= 1000 + linked)
+                found.append({"port": port, "count": rows, "vulnerabilities": [{}] * rows})
+            return found
+        present = {"vulnerabilities": entries(40, web=90)}
         with contextlib.redirect_stdout(io.StringIO()):
-            builder.check(entries(60), present, False)
-            for few in ([], entries(1)):
-                with self.assertRaises(vulns_db.BuildError):
+            builder.check(entries(30), present, False)
+            # A year leaves the list with most of its rows, on one port.
+            builder.check(entries(40, web=10), present, False)
+            for few, said in (([], "0 ports"), (entries(40, ports=45), "45 ports where"),
+                              (entries(10), "11 ports with records")):
+                with self.assertRaisesRegex(vulns_db.BuildError, said):
                     builder.check(few, present, False)
-            builder.check(entries(1), present, True)
+            builder.check(entries(10), present, True)
             with self.assertRaisesRegex(vulns_db.BuildError, "0 ports"):
                 builder.check([], present, True)
-            many = entries(100) + [{"port": port, "count": 0, "vulnerabilities": []}
-                                   for port in range(1000, 1000 + builder.MOST_PORTS)]
             with self.assertRaisesRegex(vulns_db.BuildError, "whole range"):
-                builder.check(many, present, True)
+                builder.check(entries(40, ports=builder.MOST_PORTS + 1), present, True)
+            builder.check(entries(40, ports=builder.MOST_PORTS), present, True)
             # An open web server grades a device High; a rebuild does not end that.
             with self.assertRaisesRegex(vulns_db.BuildError, "port 80"):
-                builder.check(entries(100, web=7), present, True)
+                builder.check(entries(40, web=7), present, True)
 
     def test_the_date_moves_only_when_the_content_does(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):

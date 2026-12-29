@@ -357,8 +357,10 @@ def check(entries, present, accept_large_change):
     """Refuse a result a client would read wrongly, or one that lost most of the present one."""
     was = present.get("vulnerabilities", [])
     vulns_db.check_size("ports", len(entries), len(was), accept_large_change)
-    vulns_db.check_size("rows", sum(entry["count"] for entry in entries),
-                        sum(len(entry["vulnerabilities"]) for entry in was), accept_large_change)
+    # Ports, not rows: one publisher can write half of a year's rows (2023 has
+    # 69 on port 80 alone), and they all leave when that year does.
+    vulns_db.check_size("ports with records", sum(1 for entry in entries if entry["count"]),
+                        sum(1 for entry in was if entry["vulnerabilities"]), accept_large_change)
     if len(entries) > MOST_PORTS:
         raise BuildError("{} ports: a client takes more than {} for a sweep of the whole range".format(
             len(entries), MOST_PORTS))
