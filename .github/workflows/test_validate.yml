@@ -107,6 +107,12 @@ jobs:
      - name: Test the shared-infrastructure owner validator
        run: python3 src/publish/test_validate_shared_infrastructure.py
 
+     # What the published blacklist must carry (its source's credit, only the
+     # fields clients accept) and that a missing, cut short or implausible
+     # source leaves the published files as they were. Reads no network.
+     - name: Test the blacklist builder
+       run: python3 src/iplists/test_build_blacklists.py
+
      - name: Validate blacklists
        id: validate_blacklist
        run: |

@@ -227,17 +227,26 @@ After editing, run `python3 src/publish/update-models.py cve-detection-params-db
 
 ### Blacklist Database
 
-The `blacklists-db.json` database catalogs known malicious or unwanted IP addresses and ranges sourced from public blocklists. This database is automatically generated and updated by the `build-blacklists.py` script, which:
+The `blacklists-db.json` database lists IP address ranges that a machine has no good reason to talk to. EDAMAME Security flags a connection to one of them. `src/iplists/build-blacklists.py` builds it from two sources:
 
-1.  Downloads IP lists from predefined sources. Currently, it uses the `firehol_level1` list (`https://raw.githubusercontent.com/ktsaou/blocklist-ipsets/master/firehol_level1.netset`), known for basic protection with minimal false positives.
-2.  Parses the downloaded content, removing comments and extracting IP addresses or CIDR ranges.
-3.  Structures the data, including metadata such as the source URL, description, and last update time for each list.
-4.  Stores the collected IP ranges within the JSON structure.
+| Source | What it lists | Terms |
+|---|---|---|
+| [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | Networks hijacked or leased by spammers and cybercriminals | [Free of charge](https://www.spamhaus.org/drop/terms/), with credit to The Spamhaus Project; the list's date and copyright line stay with the data |
+| `src/iplists/reserved-ranges.json` | Ranges [IANA reserves](https://www.iana.org/assignments/iana-ipv4-special-registry/) and no public host uses | [Public domain (CC0)](https://www.iana.org/help/licensing-terms) |
+
+The builder:
+
+1.  Downloads DROP from Spamhaus, at most once a day, as Spamhaus asks.
+2.  Refuses a list that is cut short, too small, too wide, too old or without its copyright line. The build then fails and the published list stays as it was.
+3.  Merges the two sources and removes the ranges of `src/iplists/blacklist-exclusions.json`, each listed there with its reason.
+4.  Writes the credit, DROP's date and its copyright line in the list's `description`. They have no field of their own because clients refuse a field they do not know.
 5.  Generates a cryptographic signature based on the blacklist content for integrity verification.
 
-The database is updated **daily** via a scheduled GitHub Actions workflow (`.github/workflows/update_blacklists_db.yml`).
+The list is named `firehol_level1` because it used to be FireHOL's level 1 list. Only the name is kept, so that a session flagged before and after the change reads the same.
 
-This database enables EDAMAME Security to identify connections to potentially harmful IP addresses.
+The database is updated **daily** via a scheduled GitHub Actions workflow (`.github/workflows/update_blacklists_db.yml`). Tests: `python3 src/iplists/test_build_blacklists.py`.
+
+**Credit.** This database contains data from the Spamhaus DROP list, (c) The Spamhaus Project SLU, <https://www.spamhaus.org/drop/>.
 
 ### Database Integrity and Updates
 
