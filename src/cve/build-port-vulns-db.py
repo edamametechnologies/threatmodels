@@ -44,16 +44,25 @@ this holds:
    service, by its registered name or a usual one (SPOKEN), or by one of the
    words SERVICES gives for what uses the port by default. With such a word in
    the same sentence, "port 8443" is enough without "TCP" (rule 1), unless the
-   sentence speaks of UDP or QUIC. A port
-   nobody registered has no name to contradict; there the sentence has to say
-   that a service is reached on it.
-4. A port other than 80 and 443 lists its newest records, at most
+   sentence speaks of UDP or QUIC. A port only SERVICES names has no
+   registered name; there the sentence has to say that a service is reached on it.
+4. The record is about a product that generally answers on the port (answers).
+   A client knows that a port is open, not which product opened it: one router's
+   SMB flaw under 445 would rate every computer that shares files, and three
+   such ports make a device High. The products are those the record declares as
+   affected. One of them has to be named by what a client shows for the port
+   ("TrueConf Videoconference Service"), or to be a usual implementation of its
+   protocol (IMPLEMENTATIONS). On the ports of EVERY_MAKER it may be any: what
+   answers there is each maker's own web interface, console or stream. A port
+   without a name, or whose name several products share ("http-alt"), says
+   nothing of the product and lists no record.
+5. A port other than 80 and 443 lists its newest records, at most
    LISTED_ELSEWHERE. Only an open web server makes a device High by itself.
 
 What this leaves out, on purpose: a record that names a port without "TCP", a
-product's record that names no port ("a flaw in OpenSSH"), and a product on a
-port registered to something else (a NAS on 8080 that the record does not call
-a web interface).
+product's record that names no port ("a flaw in OpenSSH"), a record that
+declares no product, and one maker's product on a port that others use or that
+nothing here says is its own.
 """
 
 import argparse
@@ -85,8 +94,11 @@ REGISTRY_URL = ("https://www.iana.org/assignments/service-names-port-numbers/"
                 "service-names-port-numbers.csv")
 REGISTRY_COLUMNS = {"Service Name", "Port Number", "Transport Protocol", "Description", "Assignee",
                     "Contact", "Registration Date", "Modification Date", "Reference"}
-# The fewest named ports a complete registry holds (6,325 on 2026-12-28).
+# The fewest named ports a complete registry holds (6,325 on 2026-12-28), and
+# a port its last rows are above: it is sorted by port, and a copy cut short
+# would still name enough of them (49,150 was the last one named that day).
 REGISTRY_FLOOR = 5500
+REGISTRY_END = 48000
 TRANSPORTS = ("tcp", "", "udp")      # in the order a port's name is taken
 # A second row repeats a name in the characters allowed today, with this note.
 REPLACES = re.compile(r"\s*IANA assigned this well-formed service name as a replacement for .*$")
@@ -134,8 +146,7 @@ SERVICES = {
     135: Service("ms-rpc", "Microsoft RPC endpoint mapper", MICROSOFT),
     445: Service("", "SMB file sharing (Microsoft-DS)", MICROSOFT),
     548: Service("afp", "Apple Filing Protocol (AFP)", APPLE),
-    1099: Service("", "", "https://docs.oracle.com/en/java/javase/17/docs/api/java.rmi/java/rmi/registry/Registry.html",
-                  "rmi"),
+    1099: Service("", "", "https://docs.oracle.com/en/java/javase/17/docs/api/java.rmi/java/rmi/registry/Registry.html"),
     1400: Service("sonos", "Sonos player",
                   "https://support.sonos.com/en-us/article/configure-your-firewall-to-work-with-sonos"),
     1521: Service("oracle", "Oracle Database listener",
@@ -226,8 +237,7 @@ SERVICES = {
                   "https://docs.sonarsource.com/sonarqube-server/10.8/setup-and-upgrade/install-the-server/"
                   "installing-sonarqube-from-docker/ "
                   "https://github.com/Graylog2/graylog2-server/blob/master/misc/graylog.conf "
-                  "https://clickhouse.com/docs/guides/sre/network-ports",
-                  "portainer|minio|sonarqube|graylog|clickhouse"),
+                  "https://clickhouse.com/docs/guides/sre/network-ports"),
     9050: Service("tor", "Tor SOCKS proxy", TOR),
     9051: Service("tor", "Tor control port", TOR),
     9090: Service("http-alt", "HTTP alternate (Cockpit, Prometheus)",
@@ -235,8 +245,7 @@ SERVICES = {
     9091: Service("http-alt", "HTTP alternate (Transmission, Pushgateway, Milvus)",
                   "https://github.com/transmission/transmission/blob/main/docs/Editing-Configuration-Files.md "
                   "https://github.com/prometheus/pushgateway/blob/master/README.md "
-                  "https://github.com/milvus-io/milvus/blob/master/configs/milvus.yaml",
-                  "transmission[- ](?:daemon|rpc|bittorrent)|pushgateway|milvus"),
+                  "https://github.com/milvus-io/milvus/blob/master/configs/milvus.yaml"),
     9092: Service("kafka", "Apache Kafka", "https://kafka.apache.org/quickstart"),
     9100: Service("printer", "Raw printing (AppSocket, HP JetDirect)", "https://www.cups.org/doc/network.html"),
     9200: Service("elasticsearch", "Elasticsearch HTTP API", ELASTIC),
@@ -295,6 +304,21 @@ SPOKEN = {
     7547: r"cwmp|tr-?0?69", 8008: WEB_WORDS, 8080: WEB_WORDS, 8883: "mqtt",
     9100: "pjl|printer job language|jetdirect", 9418: "git", 11211: "memcached?",
     27017: "mongo(?:db)?",
+}
+
+# Where what answers is, on every device, its maker's own program: the web
+# interface, the telnet console, a camera's stream, a printer's raw port. There
+# a record of any maker is about the kind of service a client finds.
+EVERY_MAKER = {23, 80, 443, 554, 8000, 8080, 8443, 8888, 9100}
+# The programs that generally answer on a port whose name is a protocol's. They
+# are looked for in the vendors and the products a record declares as affected.
+IMPLEMENTATIONS = {
+    22: "openssh|dropbear", 25: "exim|postfix|sendmail", 53: "bind|dnsmasq|unbound",
+    102: "siemens", 139: "microsoft|samba", 445: "microsoft|samba", 548: "netatalk",
+    631: "cups", 1883: "mosquitto", 2375: "moby", 2376: "moby", 2377: "moby",
+    3306: "mysql|mariadb", 3389: "microsoft|xrdp",
+    5900: "tigervnc|tightvnc|ultravnc|realvnc|x11vnc|libvncserver", 8883: "mosquitto",
+    11211: "memcached",
 }
 
 # The first port of the dynamic range (RFC 6335): no service's own.
@@ -380,6 +404,8 @@ def read_registry(text):
     if len(found) < REGISTRY_FLOOR:
         raise BuildError("the port registry names {} ports, a complete one at least {}".format(
             len(found), REGISTRY_FLOOR))
+    if max(found) < REGISTRY_END:
+        raise BuildError("the port registry ends at port {}: it is not complete".format(max(found)))
     return {port: next(names[transport] for transport in TRANSPORTS if transport in names)
             for port, names in found.items()}
 
@@ -500,10 +526,35 @@ def names_service(port, registry, description):
                     description)
 
 
-def ports_of(description, vendors, registry):
-    """The ports a record is listed under (the rule at the head of this file)."""
+def plain(text):
+    """The words of a text, for one name to be looked for in another."""
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def answers(port, registry, declared):
+    """Whether one of the names a record declares is of what generally answers on the port (rule 4)."""
+    if port in EVERY_MAKER:
+        return True
+    name, text = service(port, registry)
+    if not name or name.endswith("-alt"):
+        return False
+    shown = " {} ".format(plain(" ".join((name, text) + registered(port, registry))))
+    for maker in map(plain, declared):
+        # Shorter names ("n/a", "HP") are found in too many texts.
+        if len(maker) > 3 and " {} ".format(maker) in shown:
+            return True
+        if has_word([IMPLEMENTATIONS.get(port)], maker):
+            return True
+    return False
+
+
+def ports_of(description, declared, registry):
+    """The ports a record is listed under (the rule at the head of this file).
+
+    `declared` are the vendors and the products the record says are affected.
+    """
     # The kernel's records quote commands and traces, not services.
-    if set(vendors) == {"Linux"}:
+    if set(declared) == {"Linux"}:
         return set()
     found = set()
     for port, start, end, tcp in written_ports(description):
@@ -518,7 +569,7 @@ def ports_of(description, vendors, registry):
             linked = tcp and names_service(port, registry, description)
         else:
             linked = tcp and REACHED.search(said)
-        if linked:
+        if linked and answers(port, registry, declared):
             found.add(port)
     return found
 
@@ -527,14 +578,14 @@ def build(registry, records, profile_ports=()):
     """The database's port entries.
 
     `registry` is read_registry's; `records` yields (CVE name, description,
-    declared vendors); `profile_ports` are the ports the device profiles read,
-    which a scan has to probe.
+    declared vendors and products); `profile_ports` are the ports the device
+    profiles read, which a scan has to probe.
     """
     kept = {port for port in registry if not left_out(port, registry)}
     descriptions = {}
     listed = {}                       # port -> CVE names
-    for cve, description, vendors in records:
-        for port in ports_of(description, vendors, registry):
+    for cve, description, declared in records:
+        for port in ports_of(description, declared, registry):
             descriptions[cve] = description
             listed.setdefault(port, []).append(cve)
     entries = []
@@ -582,6 +633,11 @@ def check(entries, present, accept_large_change):
     if len(entries) > MOST_PORTS:
         raise BuildError("{} ports: a client probes each of them on every host, at most {}".format(
             len(entries), MOST_PORTS))
+    # Each of these makes a device that has the port open Medium at least.
+    before = {entry["port"] for entry in was if entry["vulnerabilities"]}
+    print("Ports that list their first record: {}.".format(", ".join(
+        "{} {}".format(entry["port"], entry["name"]) for entry in entries
+        if entry["count"] and entry["port"] not in before) or "none"))
     counts = {entry["port"]: entry["count"] for entry in entries}
     if counts.get(80, 0) < HIGH:
         raise BuildError("port 80 lists {} records: an open web server no longer makes a device "
@@ -610,7 +666,7 @@ def main():
         with tempfile.TemporaryDirectory() as scratch:
             archive = args.cve_archive or cve_list.download(scratch)
             entries = build(registry, cve_list.records(
-                archive, today.year - entry_year_limit, today.year + 1), wanted)
+                archive, today.year - entry_year_limit, today.year + 1, cve_list.declared_names), wanted)
         check(entries, present, args.accept_large_change)
     except (BuildError, cve_list.CveListError) as error:
         sys.exit("Port vulnerabilities not rebuilt: {}".format(error))

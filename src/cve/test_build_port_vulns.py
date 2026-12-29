@@ -20,7 +20,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from datetime import datetime
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -63,7 +65,7 @@ commplex-main,5000,tcp,,
 irdmi,8000,tcp,iRDMI,
 http-alt,8080,tcp,HTTP Alternate (see port 80),
 secure-mqtt,8883,tcp,Secure MQTT,
-quoted,9999,tcp,"A ""quoted"" text",
+quoted,9998,tcp,"A ""quoted"" text",
 cslistener,9000,tcp,CSlistener,
 nat-t-ike,4501,udp,A UDP service,
 ,4502,tcp,Unassigned,
@@ -100,18 +102,19 @@ film,4636,tcp,Film archive,,[Ann],,,
 
 
 def registry(rows=ROWS):
-    floor, builder.REGISTRY_FLOOR = builder.REGISTRY_FLOOR, 0
-    try:
+    with mock.patch.multiple(builder, REGISTRY_FLOOR=0, REGISTRY_END=0):
         return builder.read_registry(HEADER + rows)
-    finally:
-        builder.REGISTRY_FLOOR = floor
 
 
 REGISTRY = registry()
 
 
-def ports(description, vendors=("Example",)):
-    return sorted(builder.ports_of(description, list(vendors), REGISTRY))
+# What a record declares as affected: with these, its text alone decides.
+OWNERS = ("OpenSSH", "Samba", "Siemens", "Docker", "Squid", "Webmin", "Dahua", "Network Data Management Protocol")
+
+
+def ports(description, declared=OWNERS):
+    return sorted(builder.ports_of(description, list(declared), REGISTRY))
 
 
 class Names(unittest.TestCase):
@@ -135,7 +138,7 @@ class Names(unittest.TestCase):
         self.assertEqual(builder.registered(5000, REGISTRY), ("commplex-main", "commplex-main"))
         self.assertEqual(self.service(2049)[0], "nfs")
         self.assertEqual(self.service(1556), ("veritas-pbx", "VERITAS Private Branch Exchange"))
-        self.assertEqual(self.service(9999)[1], "A 'quoted' text")
+        self.assertEqual(self.service(9998)[1], "A 'quoted' text")
 
     def test_the_name_in_use_wins_over_the_first_one(self):
         self.assertEqual(self.service(465), ("submissions", "Message Submission over TLS protocol"))
@@ -205,7 +208,7 @@ class LeftOut(unittest.TestCase):
         self.assertLessEqual({1433, 465} | set(builder.SERVICES) | set(builder.WEB) | set(builder.SPOKEN),
                              self.listed())
         self.assertIn(4610, self.listed(profile_ports={4610}))
-        record = ("CVE-2026-0001", "The nobody service listens on TCP port 4610.", ["A"])
+        record = ("CVE-2026-0001", "The nobody service listens on TCP port 4610.", ["Nobody"])
         self.assertIn(4610, self.listed([record]))
 
 
@@ -240,15 +243,11 @@ class Link(unittest.TestCase):
 
     def test_the_word_for_what_uses_a_port_by_default(self):
         for text, found in (
-                ("The native RMI protocol by default uses port 1099.", [1099]),
-                ("The RMI registry is enabled by default on ports 1099 and 44444.", [1099]),
                 ("It lacks protection on port 2377/TCP, which allows to sniff the Docker information.", [2377]),
                 ("The non-transparent proxy on TCP port 3128 forwards requests.", [3128]),
                 ("The web service listens on TCP port 8000 by default.", [8000]),
                 ("An attacker can authenticate to the web interface (default port 8443).", [8443]),
                 ("Anyone who can reach the HTTP port (8888 by default) can write files.", [8888]),
-                ("ClickHouse exposes its native interface on port 9000/tcp.", [9000]),
-                ("Milvus exposes TCP port 9091 by default.", [9091]),
                 ("Attackers log in over HTTP on port 10000 to gain full Webmin access.", [10000])):
             self.assertEqual(ports(text), found, text)
 
@@ -302,19 +301,73 @@ class Link(unittest.TestCase):
         self.assertEqual(ports("Crafted packets to the SMB service on TCP port 445."), [445])
         self.assertEqual(ports("The httpd service, which listens on TCP port 80 by default."), [80])
 
-    def test_an_unregistered_port_needs_a_service(self):
-        self.assertEqual(ports("The DICOM service, which listens on TCP port 11122 by default."), [11122])
-        self.assertEqual(ports("Code runs on a client's machine via a crafted packet on TCP port 46318."), [])
-        self.assertEqual(ports("The DICOM service, which listens on UDP port 11122 by default."), [])
+    def test_a_port_only_we_name_needs_a_service(self):
+        self.assertNotIn(37777, REGISTRY)
+        self.assertEqual(ports("The recorder's service, which listens on TCP port 37777 by default."), [37777])
+        self.assertEqual(ports("Code runs on a client's machine via a crafted packet on TCP port 37777."), [])
+        self.assertEqual(ports("The recorder's service, which listens on UDP port 37777 by default."), [])
 
     def test_the_kernels_own_records_are_not_services(self):
         text = "The ssh service listening on TCP port 22 is closed by the trace."
         self.assertEqual(ports(text, ["Linux"]), [])
-        self.assertEqual(ports(text, ["Example"]), [22])
+        self.assertEqual(ports(text, ["OpenSSH"]), [22])
+
+
+class WhatAnswers(unittest.TestCase):
+    """A client knows that a port is open, not whose product opened it."""
+
+    def linked(self, port, text, *declared):
+        return builder.ports_of(text.format(port), list(declared), REGISTRY) == {port}
+
+    def test_one_makers_flaw_is_not_every_hosts(self):
+        text = "Crafted packets to the SMB service on TCP port {}."
+        self.assertFalse(self.linked(445, text, "MikroTik", "RouterOS"))
+        self.assertFalse(self.linked(445, text, "n/a"))
+        self.assertFalse(self.linked(445, text))
+        self.assertTrue(self.linked(445, text, "Samba"))
+        self.assertTrue(self.linked(445, text, "Microsoft", "Windows 11 version 26H1"))
+        text = "The ssh service, which listens on TCP port {} by default, has a fixed password."
+        self.assertFalse(self.linked(22, text, "ChargePoint", "Home Flex"))
+        self.assertTrue(self.linked(22, text, "OpenBSD", "OpenSSH"))
+
+    def test_the_name_a_client_shows_says_whose_port_it_is(self):
+        text = "The Docker daemon exposes the swarm API on TCP port {}."
+        self.assertTrue(self.linked(2377, text, "Docker", "Docker Engine"))
+        self.assertFalse(self.linked(2377, text, "Brocade", "SANnav"))
+        # Whole words, and not a name that any text may hold.
+        self.assertFalse(self.linked(2377, text, "Dock"))
+        self.assertFalse(self.linked(2377, text, "for"))
+
+    def test_a_port_several_products_share_says_nothing(self):
+        for port, text, product in (
+                (9000, "The cslistener service of ClickHouse listens on TCP port {}.", "ClickHouse"),
+                (9091, "The xmltec-xmlmail service of Milvus listens on TCP port {}.", "Milvus")):
+            self.assertIn(product, builder.SERVICES[port].text)
+            self.assertFalse(self.linked(port, text, product), port)
+
+    def test_a_port_nobody_names_lists_nothing(self):
+        text = "The DICOM service, which listens on TCP port {} by default."
+        self.assertFalse(self.linked(11122, text, "Sante", "PACS Server PG"))
+
+    def test_where_every_maker_answers_any_record_counts(self):
+        for port, text in ((80, "The httpd service, which listens on TCP port {} by default."),
+                           (8080, "The HTTP API answers anyone on TCP port {}."),
+                           (23, "The telnet service listens on TCP port {}.")):
+            self.assertTrue(self.linked(port, text, "Example", "Router"), port)
+
+    def test_what_a_record_declares(self):
+        def record(*affected):
+            return {"containers": {"cna": {"affected": list(affected)}}}
+        names = builder.cve_list.declared_names
+        self.assertEqual(names(record({"vendor": "Exim", "product": "Exim"})), ["Exim"])
+        self.assertEqual(names(record({"vendor": "OpenBSD", "product": "OpenSSH"}, {"product": " Dropbear "}, "x")),
+                         ["Dropbear", "OpenBSD", "OpenSSH"])
+        self.assertEqual(names({}), [])
 
 
 class Build(unittest.TestCase):
-    RECORDS = [("CVE-2025-{:04}".format(n), 'The "ssh" service listens on TCP port 22.', ["A"]) for n in range(1, 21)]
+    RECORDS = [("CVE-2025-{:04}".format(n), 'The "ssh" service listens on TCP port 22.', ["OpenSSH"])
+               for n in range(1, 21)]
     RECORDS += [("CVE-2026-{:04}".format(n), "The HTTP service on TCP port 80.", ["A"]) for n in range(1, 21)]
 
     def setUp(self):
@@ -350,6 +403,10 @@ class Sources(unittest.TestCase):
             builder.read_registry("<html>not found</html>")
         with self.assertRaisesRegex(vulns_db.BuildError, "a complete one"):
             builder.read_registry(HEADER + ROWS)
+        rows = "".join("name-{0},{0},tcp,Text,,,,,\n".format(port) for port in range(1, 6001))
+        with self.assertRaisesRegex(vulns_db.BuildError, "ends at port 6000"):
+            builder.read_registry(HEADER + rows)
+        self.assertEqual(len(builder.read_registry(HEADER + rows + "last,49150,tcp,Text,,,,,\n")), 6001)
 
     def test_a_result_that_is_not_a_rebuild_is_refused(self):
         def entries(linked, web=8, ports=100):
@@ -378,6 +435,16 @@ class Sources(unittest.TestCase):
             with self.assertRaisesRegex(vulns_db.BuildError, "port 80"):
                 builder.check(entries(40, web=7), present, True)
 
+    def test_a_rebuild_says_which_ports_begin_to_count(self):
+        def entry(port, rows):
+            return {"port": port, "name": "x{}".format(port), "count": rows, "vulnerabilities": [{}] * rows}
+        present = {"vulnerabilities": [entry(22, 1), entry(80, 9), entry(445, 0)]}
+        for now, said in (([entry(22, 2), entry(80, 9), entry(445, 1), entry(548, 1)], "445 x445, 548 x548."),
+                          ([entry(22, 2), entry(80, 9), entry(445, 0)], "none.")):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                builder.check(now, present, False)
+            self.assertIn("first record: " + said, out.getvalue())
+
     def test_the_date_moves_only_when_the_content_does(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             path = str(pathlib.Path(directory) / "db.json")
@@ -390,6 +457,54 @@ class Sources(unittest.TestCase):
             second = vulns_db.read(path)
             self.assertEqual((first["date"], second["date"]), ("December 21st 2026", "January 2nd 2027"))
             self.assertEqual(pathlib.Path(path[:-5] + ".sig").read_text(), second["signature"])
+
+
+class Run(unittest.TestCase):
+    """The program from its sources to its files, as the monthly workflow starts it."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.directory = pathlib.Path(scratch.name)
+        (self.directory / "registry.csv").write_text(HEADER + ROWS)
+        (self.directory / "profiles.json").write_text('{"profiles": [{"open_ports": [7777]}]}')
+        self.records = [("CVE-2026-{:04}".format(n), "The HTTP service on TCP port 80.", "Acme", "Router")
+                        for n in range(1, 10)]
+        self.records += [("CVE-2026-0100", "The SSH service on TCP port 22 crashes.", "Acme", "OpenSSH"),
+                         ("CVE-2026-0101", "The SMB service on TCP port 445 crashes.", "Acme", "Router")]
+
+    def run_builder(self):
+        with zipfile.ZipFile(self.directory / "cves.zip", "w") as cves:
+            for name, text, vendor, product in self.records:
+                cves.writestr("cves/2026/0xxx/{}.json".format(name), json.dumps({
+                    "cveMetadata": {"cveId": name, "state": "PUBLISHED"},
+                    "containers": {"cna": {"affected": [{"vendor": vendor, "product": product}],
+                                           "descriptions": [{"lang": "en", "value": text}]}}}))
+        arguments = ["build", "--database", str(self.directory / "db.json"),
+                     "--profiles", str(self.directory / "profiles.json"),
+                     "--registry", str(self.directory / "registry.csv"),
+                     "--cve-archive", str(self.directory / "cves.zip")]
+        with mock.patch.multiple(builder, REGISTRY_FLOOR=0, REGISTRY_END=0), \
+                mock.patch.object(builder.cve_list, "YEAR_FLOOR", 0), \
+                mock.patch.object(builder, "datetime", mock.Mock(now=lambda: datetime(2026, 12, 29))), \
+                mock.patch.object(sys, "argv", arguments), contextlib.redirect_stdout(io.StringIO()):
+            builder.main()
+
+    def test_a_record_is_listed_by_the_product_it_declares(self):
+        self.run_builder()
+        data = json.loads((self.directory / "db.json").read_text())
+        counts = {entry["port"]: entry["count"] for entry in data["vulnerabilities"]}
+        self.assertEqual((counts[80], counts[22], counts[445], counts[7777]), (9, 1, 0, 0))
+        self.assertEqual((self.directory / "db.sig").read_text(), data["signature"])
+        self.assertEqual(data["signature"], vulns_db.content_hash(data))
+
+    def test_a_build_that_stops_leaves_the_files(self):
+        self.run_builder()
+        before = [(self.directory / name).read_bytes() for name in ("db.json", "db.sig")]
+        self.records = self.records[:3]
+        with self.assertRaisesRegex(SystemExit, "not rebuilt"):
+            self.run_builder()
+        self.assertEqual([(self.directory / name).read_bytes() for name in ("db.json", "db.sig")], before)
 
 
 class Published(unittest.TestCase):
@@ -435,6 +550,28 @@ class Published(unittest.TestCase):
         high = {port for port, entry in self.by_port.items() if entry["count"] >= builder.HIGH}
         self.assertIn(80, high)
         self.assertLessEqual(high, {80, 443})
+
+    # Ports that usual devices of a home or an office have open together.
+    USUAL = {
+        "Mac sharing files, its screen and a login": [22, 88, 445, 548, 3283, 5000, 5900, 7000],
+        "Raspberry Pi with Samba, MQTT and printing": [22, 111, 139, 445, 631, 1883, 8883, 9091],
+        "Home Assistant": [22, 139, 445, 1883, 5353, 8123],
+        "Windows sharing files, with RDP": [135, 139, 445, 2869, 3389, 5357, 5985, 7680],
+        "network storage without a web page on 80 or 443": [22, 111, 139, 445, 548, 873, 2049, 3260, 5000, 5001],
+        "database server": [22, 1433, 1521, 3306, 5432, 6379, 9000, 11211, 27017],
+        "router without a web page": [22, 23, 53, 445, 2000, 7547, 8291, 8728],
+        "development tools": [22, 3000, 4200, 5432, 6006, 8081, 9003, 9090, 9095, 9902],
+        "television": [7000, 8001, 8002, 8008, 8009, 8443, 38400],
+        "printer without a web page": [515, 631, 9100, 9220],
+    }
+
+    def test_a_usual_device_without_a_web_server_is_not_high(self):
+        # A client: eight records on one port, or three ports with one each.
+        for device, ports_open in self.USUAL.items():
+            listed = {port: self.by_port[port]["count"] for port in ports_open
+                      if self.by_port.get(port, {"count": 0})["count"]}
+            self.assertLess(max(listed.values(), default=0), builder.HIGH, device)
+            self.assertLess(len(listed), 3, (device, listed))
 
     def validate(self, name, change):
         """The validator on a copy of a published file, signed again after `change`."""
