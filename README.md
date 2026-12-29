@@ -68,7 +68,7 @@ The rule chooses precision over coverage. A record that names a port without "TC
 | ports with records | 77 | 46 (17 of the 77, and 29 others) |
 | records, one row per port | 154 | 212 |
 
-All links but the web's were read one by one, and the web's by their form. The build stops, and changes nothing, when the registry or the CVE archive is not complete, when the result lists less than half the ports or records of the database it replaces, or when port 80 lists fewer than eight records.
+All links but the web's were read one by one, and the web's by their form. The build stops, and changes nothing, when the registry or the CVE archive is not complete, when the result lists less than half the ports or records of the database it replaces, when port 80 lists fewer than eight records, or when the list holds more than 8,192 ports, which a client would take for a sweep of the whole range.
 
 The database is rebuilt **monthly** by `.github/workflows/update_vulns_db.yml`. Tests: `python3 src/cve/test_build_port_vulns.py`.
 

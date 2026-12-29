@@ -145,6 +145,10 @@ DYNAMIC = 49152
 HIGH = 8
 WEB_SERVERS = (80, 443)
 LISTED_ELSEWHERE = HIGH - 1
+# A client takes a scan of more ports than this for a sweep of the whole range,
+# and allows such a device four times as many open ports before it calls the
+# result an anomaly (flodbadd device_info.rs, DEEP_PROBE_BREADTH_THRESHOLD).
+MOST_PORTS = 8192
 
 # A port number: not a part of a version or an address ("4.0.0"), nor a range.
 NUMBER = r"(?<![\d.])\d{1,5}(?!\d|\.\d|\s*(?:-|–|to|through)\s*\d)"
@@ -355,6 +359,9 @@ def check(entries, present, accept_large_change):
     vulns_db.check_size("ports", len(entries), len(was), accept_large_change)
     vulns_db.check_size("rows", sum(entry["count"] for entry in entries),
                         sum(len(entry["vulnerabilities"]) for entry in was), accept_large_change)
+    if len(entries) > MOST_PORTS:
+        raise BuildError("{} ports: a client takes more than {} for a sweep of the whole range".format(
+            len(entries), MOST_PORTS))
     counts = {entry["port"]: entry["count"] for entry in entries}
     if counts.get(80, 0) < HIGH:
         raise BuildError("port 80 lists {} records: an open web server no longer makes a device "

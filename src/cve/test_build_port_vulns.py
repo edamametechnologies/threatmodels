@@ -255,6 +255,10 @@ class Sources(unittest.TestCase):
             builder.check(entries(1), present, True)
             with self.assertRaisesRegex(vulns_db.BuildError, "0 ports"):
                 builder.check([], present, True)
+            many = entries(100) + [{"port": port, "count": 0, "vulnerabilities": []}
+                                   for port in range(1000, 1000 + builder.MOST_PORTS)]
+            with self.assertRaisesRegex(vulns_db.BuildError, "whole range"):
+                builder.check(many, present, True)
             # An open web server grades a device High; a rebuild does not end that.
             with self.assertRaisesRegex(vulns_db.BuildError, "port 80"):
                 builder.check(entries(100, web=7), present, True)
@@ -330,6 +334,7 @@ class Published(unittest.TestCase):
                 (lambda data: entry(data, 22).update(port=80), "port"),
                 (lambda data: entry(data, 22).update(protocol="udp"), "protocol"),
                 (lambda data: entry(data, 22).update(count=1), "count"),
+                (lambda data: data.update(vulnerabilities=data["vulnerabilities"] * 2), "at most 8192"),
                 (eight, "port 22 lists 8 records")):
             done = self.validate(PORTS.name, change)
             self.assertNotEqual(done.returncode, 0, said)
