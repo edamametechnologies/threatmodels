@@ -2379,6 +2379,13 @@ def validate_cve_detection_params(filename: str) -> None:
         'measurement_harness_filenames',
         'measurement_harness_directory_paths',
         'measurement_derived_directory_segments',
+        # The trees a build tool fills itself, what a build or a test run
+        # leaves behind (object files, the compiler's dependency files,
+        # logs), and the checkouts an agent harness keeps of the plugins it
+        # installed (2.4.1).
+        'measurement_build_tree_segments',
+        'measurement_output_filename_suffixes',
+        'measurement_third_party_checkout_roots',
         'measurement_intent_tokens',
         # The whole words of a task that is measurement work, the verbs that
         # ask for an edit or a run of it, the commands that run tests, and the
@@ -2401,6 +2408,9 @@ def validate_cve_detection_params(filename: str) -> None:
         # index and its file host): a human's grant of one member covers the
         # others in the divergence policy.
         'service_host_families',
+        # 2.4.1: per git host, the hosts of its API a package manager asks
+        # for a repository's commit before it fetches it (cargo's --git).
+        'git_source_api_hosts',
         # Session binding by tool-call time: the switch as 2.3.3 clients read
         # it, the tolerances around a tool call's recorded time (before it,
         # after it, and for the sensor's delivery), the longest window of one
@@ -3805,6 +3815,9 @@ def validate_cve_detection_params(filename: str) -> None:
         'measurement_harness_filenames',
         'measurement_harness_directory_paths',
         'measurement_derived_directory_segments',
+        'measurement_build_tree_segments',
+        'measurement_output_filename_suffixes',
+        'measurement_third_party_checkout_roots',
         'measurement_intent_tokens',
         'measurement_intent_words',
         'measurement_authoring_verbs',
@@ -3895,6 +3908,9 @@ def validate_cve_detection_params(filename: str) -> None:
         'measurement_harness_filenames',
         'measurement_harness_directory_paths',
         'measurement_derived_directory_segments',
+        'measurement_build_tree_segments',
+        'measurement_output_filename_suffixes',
+        'measurement_third_party_checkout_roots',
         'measurement_intent_tokens',
         'global_package_roots',
         'package_bare_runtimes',
@@ -3914,10 +3930,23 @@ def validate_cve_detection_params(filename: str) -> None:
         for entry in data[list_key]:
             if not re.fullmatch(r'[a-z0-9]+', entry):
                 raise ValueError(f"{list_key} entry {entry!r} must be one lower-case word of ASCII letters and digits")
-    for list_key in ('measurement_test_directory_segments', 'measurement_derived_directory_segments'):
+    for list_key in ('measurement_test_directory_segments', 'measurement_derived_directory_segments',
+                     'measurement_build_tree_segments'):
         for entry in data[list_key]:
             if '/' in entry:
                 raise ValueError(f"{list_key} entry {entry!r} is one directory name, without '/'")
+    # Matched at the end of a file name: an extension that no test source has.
+    for entry in data['measurement_output_filename_suffixes']:
+        if not re.fullmatch(r'(\.[a-z0-9]+)+', entry):
+            raise ValueError(f"measurement_output_filename_suffixes entry {entry!r} must be a file extension with its dot")
+        for list_key in ('measurement_test_filename_suffixes', 'measurement_harness_filenames'):
+            if any(name.endswith(entry) for name in data[list_key]):
+                raise ValueError(f"measurement_output_filename_suffixes entry {entry!r} ends a name of {list_key}")
+    # Matched anywhere in a path: two directories at least, so that no single
+    # common name takes a project's own tests out of the check.
+    for entry in data['measurement_third_party_checkout_roots']:
+        if not re.fullmatch(r'/[^/]+(/[^/]+)+/', entry):
+            raise ValueError(f"measurement_third_party_checkout_roots entry {entry!r} must be two or more directories between '/'")
     # Compared for equality with the lower-cased last component of a created
     # path. An empty list relieves nothing, but no checkout would then be
     # recognised: at least one name.
@@ -3977,6 +4006,28 @@ def validate_cve_detection_params(filename: str) -> None:
         for other in members:
             if other != host and host.endswith('.' + other):
                 raise ValueError(f"service_host_families member {host!r} sits under the member {other!r}")
+    # Compared exactly with a session's destination: the git host, then the
+    # hosts of its own API. An API host that is not under its git host, or
+    # that a customer can rent, would make another service's traffic a fetch.
+    sources = data['git_source_api_hosts']
+    if not isinstance(sources, list):
+        raise ValueError("git_source_api_hosts must be a list of host-name lists")
+    git_hosts = []
+    for source in sources:
+        if not isinstance(source, list) or len(source) < 2 or len(set(map(str, source))) != len(source):
+            raise ValueError(f"git_source_api_hosts entry {source!r} must list a git host and one or more API hosts, all distinct")
+        for host in source:
+            if not isinstance(host, str) or not re.fullmatch(host_re, host):
+                raise ValueError(f"git_source_api_hosts member {host!r} must be a lower-case host name, without scheme, port, path or wildcard")
+            for suffix in data['shared_hosting_public_suffixes']:
+                if host == suffix or host.endswith('.' + suffix):
+                    raise ValueError(f"git_source_api_hosts member {host!r} is at or under the shared-hosting suffix {suffix!r}")
+        for host in source[1:]:
+            if not host.endswith('.' + source[0]):
+                raise ValueError(f"git_source_api_hosts API host {host!r} must be under its git host {source[0]!r}")
+        git_hosts.append(source[0])
+    if len(set(git_hosts)) != len(git_hosts):
+        raise ValueError("git_source_api_hosts names a git host twice")
     for int_key in (
         'evaluator_materialisation_min_paths',
         'evaluator_materialisation_measurement_divisor',
@@ -5016,6 +5067,10 @@ def validate_agent_visibility_params(filename: str) -> None:
         # lineage text, in order, and per agent type the images its sessions
         # are scoped to (2.4.0).
         'agent_identity_paths',
+        # Per agent type, how its running processes are found when they are
+        # to be stopped: the agent's own programs, the program it cannot be
+        # separated from, its signers (2.4.1).
+        'agent_stop_plans',
     }
 
     def validate_string_list(value, key_name: str) -> None:
@@ -6485,6 +6540,183 @@ def validate_agent_visibility_params(filename: str) -> None:
         if not value['max_line_bytes'] <= value['max_pass_bytes'] <= value['max_backlog_bytes']:
             raise ValueError(f"{key_name}: max_line_bytes <= max_pass_bytes <= max_backlog_bytes must hold")
 
+    def validate_agent_stop_plans(value, key_name: str, cve_params, title_runtimes) -> None:
+        # Per agent type, how its running processes are found when they are
+        # to be stopped (edamame_foundation process_control). A plan stops
+        # programs, so every way it could name a program that is not the
+        # agent's is refused here:
+        # - `separable`: the agent's own programs; `host`: the program the
+        #   agent cannot be separated from, closed only when no separable
+        #   process runs. A platform is in one of the two only: with both, the
+        #   host would be closed on the look after the agent was stopped;
+        # - an entry holds exactly `platforms`, `names`, `path_needles`,
+        #   `path_excludes`, `script_needles`, `titles`. A name is the tool an
+        #   image names: lower case, no separator, no `.exe`, never a program
+        #   of ours, a session root or a system process. A needle is lower
+        #   case, written with `/`, and long enough to be in no unrelated
+        #   path;
+        # - a script runtime's name is every program that runs on it: an
+        #   entry that names one lists evidence, and titles belong to the
+        #   runtimes of `title_runtimes` only;
+        # - two agents never claim the same program: where their entries
+        #   share a platform and a name, one excludes the places the other
+        #   asks for, or both ask for evidence and share none;
+        # - `signers` are the agent's `agent_code_signers`;
+        # - a plan not measured on every platform it names says what is
+        #   still to measure.
+        entry_keys = {'platforms', 'names', 'path_needles', 'path_excludes', 'script_needles', 'titles'}
+        plan_keys = {'separable', 'host', 'signers', 'include_privileged', 'validated_platforms', 'to_measure'}
+        platforms_known = {'macos', 'linux', 'windows'}
+        # Never an agent's program, whatever a plan says: system processes,
+        # what carries a login or a terminal session, and the shells (an
+        # agent runs under one, it is never one). The clients leave out an
+        # entry that names one of them, so the two lists are the same.
+        system_names = {
+            'system', 'smss', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'svchost',
+            'dwm', 'explorer', 'launchd', 'systemd', 'init', 'loginwindow', 'windowserver',
+            'kernel_task', 'sshd', 'sshd-session', 'login', 'sudo', 'su', 'tmux', 'screen',
+            'sh', 'bash', 'zsh', 'dash', 'fish', 'ksh', 'csh', 'tcsh',
+            'pwsh', 'powershell', 'cmd', 'conhost',
+        }
+        if not isinstance(value, dict):
+            raise ValueError(f"'{key_name}' must be an object")
+        if cve_params is None:
+            raise ValueError(
+                f"'{key_name}' is checked against the agents of cve-detection-params-db.json, "
+                "which must lie beside this file")
+        agents = cve_params['agent_process_names']
+        runtimes = set(cve_params['script_runtime_basenames'])
+        session_roots = set(cve_params['desktop_session_root_roles'])
+        if set(value) != set(agents):
+            raise ValueError(
+                f"'{key_name}' must hold one plan per agent of agent_process_names: "
+                f"missing {sorted(set(agents) - set(value))}, unknown {sorted(set(value) - set(agents))}")
+
+        def check_text(item, where: str) -> None:
+            if (not isinstance(item, str) or not item or item != item.strip()
+                    or item != item.lower()):
+                raise ValueError(f"{where}: {item!r} must be non-empty lower case without outer spaces")
+
+        def check_needle(item, where: str, shortest: int) -> None:
+            check_text(item, where)
+            if '\\' in item or '*' in item or '?' in item:
+                raise ValueError(f"{where}: '{item}' must be written with '/' and without a wildcard")
+            if '/' not in item or len(item) < shortest:
+                raise ValueError(f"{where}: '{item}' is too short a text to name one product only")
+
+        claims = []
+        for agent, plan in value.items():
+            where = f"{key_name}.{agent}"
+            if not isinstance(plan, dict) or set(plan.keys()) != plan_keys:
+                raise ValueError(f"'{where}' must hold exactly {sorted(plan_keys)}")
+            if not isinstance(plan['include_privileged'], bool):
+                raise ValueError(f"'{where}.include_privileged' must be true or false")
+            used_platforms = {}
+            for role in ('separable', 'host'):
+                entries = plan[role]
+                if not isinstance(entries, list):
+                    raise ValueError(f"'{where}.{role}' must be a list")
+                for i, entry in enumerate(entries):
+                    at = f"{where}.{role}[{i}]"
+                    if not isinstance(entry, dict) or set(entry.keys()) != entry_keys:
+                        raise ValueError(f"'{at}' must hold exactly {sorted(entry_keys)}")
+                    for list_key in sorted(entry_keys):
+                        validate_string_list(entry[list_key], f"{at}.{list_key}")
+                        if len(set(entry[list_key])) != len(entry[list_key]):
+                            raise ValueError(f"'{at}.{list_key}' must not repeat an item")
+                    platforms = entry['platforms']
+                    if not platforms or not set(platforms) <= platforms_known:
+                        raise ValueError(f"'{at}.platforms' must name some of {sorted(platforms_known)}")
+                    for platform in platforms:
+                        if used_platforms.setdefault(platform, role) != role:
+                            raise ValueError(
+                                f"'{where}' lists {platform} under both separable and host: "
+                                "the host would be closed once the agent's own programs are stopped")
+                    names = entry['names']
+                    if not names:
+                        raise ValueError(f"'{at}.names' must not be empty")
+                    for name in names:
+                        check_text(name, f"'{at}.names'")
+                        if (re.search(r'[/\\:*?]', name) or name.endswith('.exe') or len(name) < 2
+                                or name.startswith('edamame') or name in system_names
+                                or name in session_roots):
+                            raise ValueError(
+                                f"'{at}.names': '{name}' must be an agent's own program name, "
+                                "without a path or '.exe'")
+                    for needle in entry['path_needles'] + entry['path_excludes']:
+                        check_needle(needle, f"'{at}' path needles", 6)
+                    for needle in entry['script_needles']:
+                        check_needle(needle, f"'{at}.script_needles'", 8)
+                    for title in entry['titles']:
+                        check_text(title, f"'{at}.titles'")
+                        if title in runtimes or re.search(r'[/\\]', title):
+                            raise ValueError(f"'{at}.titles': '{title}' is not a title a program gives itself")
+                    if set(entry['path_needles']) & set(entry['path_excludes']):
+                        raise ValueError(f"'{at}' asks for and excludes the same place")
+                    evidence = entry['path_needles'] or entry['script_needles'] or entry['titles']
+                    named_runtimes = [name for name in names if name in runtimes]
+                    if named_runtimes and len(named_runtimes) != len(names):
+                        raise ValueError(f"'{at}.names' mixes a script runtime with a program")
+                    if named_runtimes and not evidence:
+                        raise ValueError(
+                            f"'{at}' names the script runtime '{named_runtimes[0]}' without evidence: "
+                            "every program that runs on it would be stopped")
+                    if entry['script_needles'] and not named_runtimes:
+                        raise ValueError(f"'{at}.script_needles' is read for a script runtime only")
+                    if entry['titles'] and not set(names) <= set(title_runtimes):
+                        raise ValueError(f"'{at}.titles' is read for the runtimes of title_runtimes only")
+                    claims.append((agent, at, entry))
+            if not plan['separable'] and not plan['host']:
+                raise ValueError(f"'{where}' must list at least one entry")
+            signers = plan['signers']
+            if not isinstance(signers, list):
+                raise ValueError(f"'{where}.signers' must be a list")
+            for i, signer in enumerate(signers):
+                _validate_code_signer(
+                    signer, f"{where}.signers[{i}]", {'team_id', 'signing_id', 'signing_id_prefix'})
+            published = cve_params['agent_code_signers'].get(agent, [])
+            as_set = lambda specs: {json.dumps(spec, sort_keys=True) for spec in specs}
+            if as_set(signers) != as_set(published) or len(signers) != len(published):
+                raise ValueError(f"'{where}.signers' must be the agent's agent_code_signers")
+            validated = plan['validated_platforms']
+            validate_string_list(validated, f"{where}.validated_platforms")
+            if not set(validated) <= platforms_known or len(set(validated)) != len(validated):
+                raise ValueError(f"'{where}.validated_platforms' must name some of {sorted(platforms_known)}, each once")
+            to_measure = plan['to_measure']
+            validate_string_list(to_measure, f"{where}.to_measure")
+            if any(not note.strip() for note in to_measure):
+                raise ValueError(f"'{where}.to_measure' holds an empty note")
+            if not set(used_platforms) <= set(validated) and not to_measure:
+                raise ValueError(
+                    f"'{where}' is not validated on {sorted(set(used_platforms) - set(validated))} "
+                    "and does not say what is still to measure")
+        for index, (agent, at, entry) in enumerate(claims):
+            for other_agent, other_at, other in claims[index + 1:]:
+                if other_agent == agent:
+                    continue
+                if not set(entry['platforms']) & set(other['platforms']):
+                    continue
+                shared = set(entry['names']) & set(other['names'])
+                if not shared:
+                    continue
+
+                def kept_apart(one, two) -> bool:
+                    # `two` excludes every place `one` asks for.
+                    return bool(one['path_needles']) and set(one['path_needles']) <= set(two['path_excludes'])
+
+                def evidence_of(e) -> set:
+                    return ({('path', n) for n in e['path_needles']}
+                            | {('script', n) for n in e['script_needles']}
+                            | {('title', n) for n in e['titles']})
+
+                apart = kept_apart(entry, other) or kept_apart(other, entry) or (
+                    evidence_of(entry) and evidence_of(other)
+                    and not evidence_of(entry) & evidence_of(other))
+                if not apart:
+                    raise ValueError(
+                        f"'{at}' and '{other_at}' both claim a program named "
+                        f"'{sorted(shared)[0]}': two agents never share a program")
+
     with open(filename, 'r', encoding='utf-8') as file:
         data = json.load(file)
 
@@ -6606,6 +6838,12 @@ def validate_agent_visibility_params(filename: str) -> None:
         data['agent_identity_paths'],
         'agent_identity_paths',
         set(data['agent_llm_traffic']),
+    )
+    validate_agent_stop_plans(
+        data['agent_stop_plans'],
+        'agent_stop_plans',
+        _sibling_cve_detection_params(filename),
+        data['agent_identity_paths']['title_runtimes'],
     )
 
     print("Agent visibility params validation successful")

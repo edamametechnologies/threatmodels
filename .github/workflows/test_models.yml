@@ -146,6 +146,9 @@ jobs:
         working-directory: threatmodels/src/test
         shell: bash
         run: |
+          # Cargo.lock holds the third-party versions. Our own crates are
+          # taken from their main: the models are tested against that.
+          cargo update edamame_foundation edamame_backend flodbadd undeadlock threatmodels_rs extended-isolation-forest
           cargo build --release
           cargo test --release -- --nocapture
           chmod +x target/release/run_cli_test || true
@@ -339,6 +342,9 @@ jobs:
         run: |
           cd temp/threatmodels/src/test
           source $HOME/.cargo/env
+          # Cargo.lock holds the third-party versions. Our own crates are
+          # taken from their main: the models are tested against that.
+          cargo update edamame_foundation edamame_backend flodbadd undeadlock threatmodels_rs extended-isolation-forest
           cargo build --release
           cargo test --release -- --nocapture
           chmod +x target/release/run_cli_test

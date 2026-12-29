@@ -1,0 +1,120 @@
+name: Supply-chain audit
+
+# Synced from edamametechnologies/edamame_supply_chain by sync.sh.
+# Do not edit per-repo copies; edit the template and re-run sync.sh.
+# The form for a repository without a Rust crate at its root: audit.yml.template
+# without cargo-deny. The lockfile steps are the same text in both
+# (ci/test_lockfile_audit.py).
+
+on:
+  pull_request:
+    branches: ["*"]
+    paths:
+      - '**/pubspec.lock'
+      - '**/Package.resolved'
+      - '**/requirements*.txt'
+      - '**/package-lock.json'
+      - '**/*gradle.lockfile'
+      - '**/Podfile.lock'
+      - '.github/workflows/audit.yml'
+  push:
+    branches:
+      - 'dev'
+      - 'main'
+    paths:
+      - '**/pubspec.lock'
+      - '**/Package.resolved'
+      - '**/requirements*.txt'
+      - '**/package-lock.json'
+      - '**/*gradle.lockfile'
+      - '**/Podfile.lock'
+      - '.github/workflows/audit.yml'
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  lockfiles:
+    name: Lockfiles that are not Rust
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Setup EDAMAME Posture
+        uses: edamametechnologies/edamame_posture_action@v1
+        with:
+          edamame_user: ${{ vars.EDAMAME_POSTURE_USER }}
+          edamame_domain: ${{ vars.EDAMAME_POSTURE_DOMAIN }}
+          edamame_pin: ${{ secrets.EDAMAME_POSTURE_PIN }}
+          edamame_id: ${{ github.run_id }}-audit-lockfiles
+          checkout: false
+          wait_for_api: true
+          packet_capture: true
+          vulnerability_detection: true
+          vulnerability_detection_interval: "60"
+          agentic_mode: analyze
+          agentic_provider: edamame
+          agentic_interval: 600
+          # Some repositories hold no key for the detector's LLM, and a fork's
+          # pull request never gets one: the rules then decide alone. A result
+          # held back for an LLM that cannot answer fails the gate below.
+          adjudication_mode: ${{ secrets.EDAMAME_LLM_API_KEY != '' && 'llm' || 'deterministic' }}
+        env:
+          EDAMAME_LLM_API_KEY: ${{ secrets.EDAMAME_LLM_API_KEY }}
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: repo
+          persist-credentials: false
+
+      - name: Checkout edamame_supply_chain
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: edamametechnologies/edamame_supply_chain
+          path: edamame_supply_chain
+          ref: main
+          persist-credentials: false
+
+      # The lockfiles that are not Rust (pub, SwiftPM, pip, npm, Gradle):
+      # cargo-deny reads Cargo.lock only. The gate and the list of accepted
+      # advisories are the canonical ones checked out above.
+      - name: Install osv-scanner
+        env:
+          OSV_SCANNER_VERSION: "2.8.1"
+          OSV_SCANNER_SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/osv-bin"
+          mkdir -p "$bin"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$bin/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $bin/osv-scanner" | sha256sum -c -
+          chmod +x "$bin/osv-scanner"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: No Critical or High advisory in the lockfiles that are not Rust
+        run: python3 edamame_supply_chain/ci/lockfile_audit.py repo
+
+      - name: EDAMAME Posture vulnerability gate
+        if: always()
+        uses: edamametechnologies/edamame_posture_action@v1
+        with:
+          dump_vulnerability_findings: true
+          exit_on_vulnerability_findings: true
+
+  notify:
+    name: Slack alert
+    needs: [lockfiles]
+    if: always() && github.event_name != 'pull_request'
+    uses: edamametechnologies/.github/.github/workflows/slack-notify.yml@24e8d74517ab68d1b7fc794340da06c92831fe90 # main
+    with:
+      results: ${{ toJSON(needs) }}
+    secrets:
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

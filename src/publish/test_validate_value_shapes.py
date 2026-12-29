@@ -11,7 +11,8 @@ classes run the same command on refused values of the WiX Burn layout keys,
 and on a copy of the agent visibility params whose transcript store asks
 the tampering check to alert before that check may. The whitelist classes
 run it on copies of the named whitelists with one refused or accepted
-entry, and read what each domain pattern admits.
+entry, and read what each domain pattern admits. `AgentStopPlans` runs it on
+copies of the agent visibility params with one refused or accepted stop plan.
 
 Run: python3 src/publish/test_validate_value_shapes.py (CI: test_validate.yml).
 """
@@ -644,6 +645,267 @@ class AgentIdentityPaths(unittest.TestCase):
                 self.assertIn(agent, result.stdout, agent)
 
 
+class AgentStopPlans(unittest.TestCase):
+    """`agent_stop_plans`: a plan names the programs that are stopped, so
+    every way it could name a program that is not the agent's is refused,
+    and the refusal names what is wrong."""
+
+    PLATFORMS = {"linux", "macos", "windows"}
+
+    # The platforms each agent's stop was measured on, with real installs:
+    # the agent's processes were listed and nothing else, the stop ended
+    # them and nothing else. A client acts on a plan only on these
+    # platforms, so a change here is a measurement: this table and the
+    # published file move together.
+    VALIDATED = {
+        "claude_code": ["macos"],
+        "claude_desktop": ["macos"],
+        "codex": ["macos"],
+        "cursor": ["macos"],
+    }
+
+    def test_the_published_plans_validate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_visibility_copy(directory, lambda data: None))
+            self.assertEqual(result.returncode, 0, result.stdout[-2000:])
+
+    def test_the_published_plans_cover_every_agent_and_keep_the_roles_apart(self):
+        plans = json.loads(VISIBILITY.read_text())["agent_stop_plans"]
+        params = json.loads(PARAMS.read_text())
+        self.assertEqual(set(plans), set(params["agent_process_names"]))
+        runtimes = set(params["script_runtime_basenames"])
+        for agent, plan in plans.items():
+            by_role = {
+                role: {platform for entry in plan[role] for platform in entry["platforms"]}
+                for role in ("separable", "host")
+            }
+            self.assertFalse(by_role["separable"] & by_role["host"], agent)
+            self.assertTrue(by_role["separable"] | by_role["host"], agent)
+            # A plan is validated where its stop was measured and nowhere
+            # else; every plan says what is still to measure, and none stops
+            # a process of another account's administrator.
+            self.assertEqual(plan["validated_platforms"], self.VALIDATED.get(agent, []), agent)
+            self.assertTrue(plan["to_measure"], agent)
+            self.assertIs(plan["include_privileged"], False, agent)
+            self.assertEqual(plan["signers"], params["agent_code_signers"].get(agent, []), agent)
+            for role in ("separable", "host"):
+                for entry in plan[role]:
+                    named = set(entry["names"]) & runtimes
+                    if named:
+                        self.assertEqual(named, set(entry["names"]), agent)
+                        self.assertTrue(
+                            entry["path_needles"] or entry["script_needles"] or entry["titles"],
+                            f"{agent}: a runtime named without evidence")
+
+    def test_accepted_forms(self):
+        def measured(data):
+            plan = data["agent_stop_plans"]["hermes"]
+            plan["validated_platforms"] = ["linux", "macos", "windows"]
+            plan["to_measure"] = []
+
+        def measured_in_part(data):
+            data["agent_stop_plans"]["hermes"]["validated_platforms"] = ["linux"]
+
+        def one_platform(data):
+            # The editor is the host where nothing tells its agent process
+            # apart, and only there.
+            plan = data["agent_stop_plans"]["cursor"]
+            plan["host"][0]["platforms"] = ["windows"]
+
+        def privileged(data):
+            data["agent_stop_plans"]["openclaw"]["include_privileged"] = True
+
+        cases = {
+            "a plan measured everywhere, with nothing left to measure": measured,
+            "a plan measured on one platform": measured_in_part,
+            "a host on one platform only": one_platform,
+            "a plan that takes an administrator's process": privileged,
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_visibility_copy(directory, mutate))
+                self.assertEqual(result.returncode, 0, f"{name}: {result.stdout[-1500:]}")
+
+    def test_refused_values_name_their_key(self):
+        def plan(agent, change):
+            def mutate(data):
+                change(data["agent_stop_plans"][agent])
+            return mutate
+
+        def entry(agent, role, index, key, value):
+            def mutate(data):
+                data["agent_stop_plans"][agent][role][index][key] = value
+            return mutate
+
+        def set_key(key, value):
+            def change(target):
+                if value is DROP:
+                    del target[key]
+                else:
+                    target[key] = value
+            return change
+
+        def drop_plan(agent):
+            def mutate(data):
+                del data["agent_stop_plans"][agent]
+            return mutate
+
+        def unknown_agent(data):
+            data["agent_stop_plans"]["other"] = json.loads(
+                json.dumps(data["agent_stop_plans"]["hermes"]))
+
+        def drop_all(data):
+            del data["agent_stop_plans"]
+
+        def extra_entry_key(data):
+            data["agent_stop_plans"]["hermes"]["separable"][0]["signal"] = "kill"
+
+        def other_agents_signers(data):
+            plans = data["agent_stop_plans"]
+            plans["cline"]["signers"] = json.loads(json.dumps(plans["claude_code"]["signers"]))
+
+        def both_roles(data):
+            # The editor's extension process as the agent's own program, on
+            # a platform where the editor is the host.
+            data["agent_stop_plans"]["cursor"]["separable"].append({
+                "platforms": ["macos"], "names": ["cursor helper (plugin)"],
+                "path_needles": [], "path_excludes": [],
+                "script_needles": [], "titles": [],
+            })
+
+        def host_beside_separable(data):
+            # The whole application as the host of an agent that also has
+            # programs of its own on the same platform.
+            plans = data["agent_stop_plans"]
+            plans["codex"]["host"].append({
+                "platforms": ["macos"], "names": ["codex"],
+                "path_needles": ["/codex.app/contents/macos/"], "path_excludes": [],
+                "script_needles": [], "titles": [],
+            })
+
+        def empty_plan(data):
+            plan = data["agent_stop_plans"]["hermes"]
+            plan["separable"] = []
+            plan["host"] = []
+
+        def same_place(data):
+            target = data["agent_stop_plans"]["claude_desktop"]["host"][0]
+            target["path_excludes"] = list(target["path_needles"])
+
+        cases = {
+            "an agent without a plan": (drop_plan("pi"), "one plan per agent"),
+            "a plan for no agent": (unknown_agent, "one plan per agent"),
+            "no plans": (drop_all, "agent_stop_plans"),
+            "a plan without a field": (
+                plan("hermes", set_key("to_measure", DROP)), "must hold exactly"),
+            "a plan with a field of its own": (
+                plan("hermes", set_key("signal", "kill")), "must hold exactly"),
+            "an entry with a field of its own": (extra_entry_key, "must hold exactly"),
+            "an entry without a field": (
+                entry("hermes", "separable", 0, "titles", None), "must be a list"),
+            "a plan that stops nothing": (empty_plan, "at least one entry"),
+            "include_privileged that is no flag": (
+                plan("hermes", set_key("include_privileged", "no")), "true or false"),
+            "one platform under both roles": (both_roles, "both separable and host"),
+            "a host beside the agent's own programs": (
+                host_beside_separable, "both separable and host"),
+            "an unknown platform": (
+                entry("hermes", "separable", 0, "platforms", ["ios"]), "platforms"),
+            "no platform": (entry("hermes", "separable", 0, "platforms", []), "platforms"),
+            "a platform listed twice": (
+                entry("hermes", "separable", 0, "platforms", ["linux", "linux"]),
+                "must not repeat"),
+            "no name": (entry("hermes", "separable", 0, "names", []), "must not be empty"),
+            "a name in upper case": (
+                entry("hermes", "separable", 0, "names", ["Hermes"]), "lower case"),
+            "a name with its extension": (
+                entry("hermes", "separable", 0, "names", ["hermes.exe"]), "own program name"),
+            "a name with a path": (
+                entry("hermes", "separable", 0, "names", ["bin/hermes"]), "own program name"),
+            "a one-letter name": (
+                entry("hermes", "separable", 0, "names", ["h"]), "own program name"),
+            "a program of ours": (
+                entry("hermes", "separable", 0, "names", ["edamame_posture"]),
+                "own program name"),
+            "a system process": (
+                entry("hermes", "separable", 0, "names", ["sshd"]), "own program name"),
+            "a session root": (
+                entry("hermes", "separable", 0, "names", ["gnome-shell"]), "own program name"),
+            "what carries a remote session": (
+                entry("hermes", "separable", 0, "names", ["sshd-session"]), "own program name"),
+            "a terminal multiplexer": (
+                entry("hermes", "separable", 0, "names", ["tmux"]), "own program name"),
+            "a shell": (
+                entry("hermes", "separable", 0, "names", ["conhost"]), "own program name"),
+            "a shell as a runtime, with its evidence": (
+                entry("hermes", "separable", 1, "names", ["bash"]), "own program name"),
+            "a script runtime by its name alone": (
+                entry("hermes", "separable", 0, "names", ["python"]), "without evidence"),
+            "a script runtime whose evidence is dropped": (
+                entry("hermes", "separable", 1, "script_needles", []), "without evidence"),
+            "a script runtime beside a program": (
+                entry("hermes", "separable", 1, "names", ["python", "hermes-cli"]),
+                "mixes a script runtime"),
+            "a script needle for a program": (
+                entry("hermes", "separable", 0, "script_needles", ["/hermes-agent/"]),
+                "script runtime only"),
+            "a title for a runtime that sets none": (
+                entry("hermes", "separable", 1, "titles", ["hermes"]), "title_runtimes"),
+            "a runtime's name as a title": (
+                entry("pi", "separable", 1, "titles", ["node"]), "not a title"),
+            "a needle with a backslash": (
+                entry("claude_desktop", "host", 1, "path_needles", ["\\anthropicclaude\\app-"]),
+                "written with '/'"),
+            "a needle with a wildcard": (
+                entry("claude_desktop", "host", 0, "path_needles", ["/claude*.app/contents/"]),
+                "without a wildcard"),
+            "a needle in upper case": (
+                entry("claude_desktop", "host", 0, "path_needles", ["/Claude.app/Contents/MacOS/"]),
+                "lower case"),
+            "a needle that is one short word": (
+                entry("claude_desktop", "host", 0, "path_needles", ["/app/"]), "too short"),
+            "a needle without a directory": (
+                entry("hermes", "separable", 1, "script_needles", ["hermes-agent"]), "too short"),
+            "a place asked for and excluded": (same_place, "excludes the same place"),
+            "two agents, one program": (
+                entry("claude_code", "separable", 0, "path_excludes", []),
+                "two agents never share a program"),
+            "two agents, one program, one platform not kept apart": (
+                entry("claude_code", "separable", 0, "path_excludes",
+                      ["/claude.app/contents/macos/"]),
+                "two agents never share a program"),
+            "two agents, one program, one of two places kept apart": (
+                entry("claude_code", "separable", 0, "path_excludes",
+                      ["/claude.app/contents/macos/", "/anthropicclaude/app-"]),
+                "two agents never share a program"),
+            "two agents, one script": (
+                entry("cline", "separable", 1, "script_needles", ["node_modules/openclaw/"]),
+                "two agents never share a program"),
+            "signers dropped": (plan("claude_code", set_key("signers", [])), "agent_code_signers"),
+            "another agent's signers": (other_agents_signers, "agent_code_signers"),
+            "an unknown validated platform": (
+                plan("hermes", set_key("validated_platforms", ["ios"])), "validated_platforms"),
+            "nothing to measure on a plan not measured": (
+                plan("hermes", set_key("to_measure", [])), "still to measure"),
+            "nothing to measure on a plan measured in part": (
+                plan("hermes", lambda target: target.update(
+                    validated_platforms=["linux"], to_measure=[])), "still to measure"),
+            "an empty note": (plan("hermes", set_key("to_measure", ["  "])), "to_measure"),
+        }
+        for name, (mutate, reason) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_visibility_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
+
+    def test_the_plans_need_the_agents_list_beside_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = resigned_visibility_copy(directory, lambda data: None)
+            (path.parent / "cve-detection-params-db.json").unlink()
+            result = run_validator(path)
+            self.assertNotEqual(result.returncode, 0)
+
+
 class CredentialOpenFiles(unittest.TestCase):
     """`credential_opens.cold_files`: each is in a catalog label, whose
     pattern is a part of the path, or its end when it ends with `$`."""
@@ -934,6 +1196,86 @@ class EvaluatorCheckoutRootMarkers(unittest.TestCase):
             "a backslash path": top(["repo\\.git"]),
             "padded": top([" .git"]),
             "a parent segment": top([".."]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(key, result.stdout, name)
+
+
+class MeasurementOutputsAndCheckouts(unittest.TestCase):
+    """What the evaluator-integrity check leaves out: the trees a build tool
+    fills itself, files a build or a test run produces, and the plugin
+    checkouts of an agent harness (2.4.1)."""
+
+    def test_refused_values_name_their_key(self):
+        trees = "measurement_build_tree_segments"
+        outputs = "measurement_output_filename_suffixes"
+        checkouts = "measurement_third_party_checkout_roots"
+
+        def top(key, value):
+            def mutate(data):
+                data[key] = value
+            return mutate
+
+        def drop(key):
+            def mutate(data):
+                del data[key]
+            return mutate
+
+        cases = {
+            "trees missing": (trees, drop(trees)),
+            "trees not a list": (trees, top(trees, ".build")),
+            "a tree with its parent": (trees, top(trees, ["swift/.build"])),
+            "an uppercase tree": (trees, top(trees, ["DerivedData"])),
+            "outputs missing": (outputs, drop(outputs)),
+            "outputs not a list": (outputs, top(outputs, ".o")),
+            "an extension without its dot": (outputs, top(outputs, ["o"])),
+            "an uppercase extension": (outputs, top(outputs, [".O"])),
+            "an empty extension": (outputs, top(outputs, [""])),
+            "a test source's extension": (outputs, top(outputs, [".py"])),
+            "a harness file's extension": (outputs, top(outputs, [".yml"])),
+            "checkouts missing": (checkouts, drop(checkouts)),
+            "a single directory": (checkouts, top(checkouts, ["/plugins/"])),
+            "a relative root": (checkouts, top(checkouts, ["plugins/cache/"])),
+            "an unclosed root": (checkouts, top(checkouts, ["/plugins/cache"])),
+            "a backslash root": (checkouts, top(checkouts, ["\\plugins\\cache\\"])),
+        }
+        for name, (key, mutate) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(key, result.stdout, name)
+
+
+class GitSourceApiHosts(unittest.TestCase):
+    """The API hosts a package manager asks about a git repository before it
+    fetches it (2.4.1): each under its git host, none a customer can rent."""
+
+    def test_refused_values_name_their_key(self):
+        key = "git_source_api_hosts"
+
+        def top(value):
+            def mutate(data):
+                data[key] = value
+            return mutate
+
+        def drop(data):
+            del data[key]
+
+        cases = {
+            "missing": drop,
+            "not a list": top("github.com"),
+            "a git host alone": top([["github.com"]]),
+            "a host twice": top([["github.com", "github.com"]]),
+            "an uppercase host": top([["github.com", "API.github.com"]]),
+            "a URL": top([["github.com", "https://api.github.com"]]),
+            "a wildcard": top([["github.com", "*.github.com"]]),
+            "another service": top([["github.com", "api.example.com"]]),
+            "a look-alike": top([["github.com", "apigithub.com"]]),
+            "a git host twice": top([["github.com", "api.github.com"],
+                                     ["github.com", "uploads.github.com"]]),
         }
         for name, mutate in cases.items():
             with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
