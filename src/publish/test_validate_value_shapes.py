@@ -658,10 +658,10 @@ class AgentStopPlans(unittest.TestCase):
     # platforms, so a change here is a measurement: this table and the
     # published file move together.
     VALIDATED = {
-        "claude_code": ["macos"],
+        "claude_code": ["linux", "macos", "windows"],
         "claude_desktop": ["macos"],
-        "codex": ["macos"],
-        "cursor": ["macos"],
+        "codex": ["linux", "macos", "windows"],
+        "cursor": ["linux", "macos", "windows"],
     }
 
     def test_the_published_plans_validate(self):
