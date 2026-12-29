@@ -1,11 +1,10 @@
 {
-  "comment": "Address ranges that no public host uses, added to the published blacklist by src/iplists/build-blacklists.py: a connection to one of them is a mistake or a forgery. They come from IANA's special-purpose registry, which is dedicated to the public domain. Not listed here: private, loopback, link-local, shared (100.64.0.0/10), multicast and class E ranges, which clients drop from the list when they load it, and 192.0.0.0/24, which some IPv6-only access networks give to the host itself. The registry changes once in several years: review this file when it does.",
+  "comment": "Address ranges that no public host uses, added to the published blacklist by src/iplists/build-blacklists.py: a connection to one of them is a mistake or a forgery. They come from IANA's special-purpose registry, which is dedicated to the public domain. Not listed here: private, loopback, link-local, shared (100.64.0.0/10), multicast and class E ranges, which clients drop from the list when they load it, 192.0.0.0/24, which some IPv6-only access networks give to the host itself, and 198.18.0.0/15 (benchmarking, RFC 2544), which software on a user's machine takes for its own local network: OrbStack's containers and machines (https://docs.orbstack.dev/machines/network), the management interface of Amazon WorkSpaces (https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-port-requirements.html), the placeholder addresses of proxies such as Mihomo (https://wiki.metacubex.one/en/config/dns/). The registry changes once in several years: review this file when it does.",
   "source_url": "https://www.iana.org/assignments/iana-ipv4-special-registry/",
   "terms": "CC0 1.0, https://www.iana.org/help/licensing-terms",
   "read": "2026-12-28",
   "ranges": [
     {"range": "192.0.2.0/24", "name": "Documentation (TEST-NET-1)", "reference": "RFC 5737"},
-    {"range": "198.18.0.0/15", "name": "Benchmarking", "reference": "RFC 2544"},
     {"range": "198.51.100.0/24", "name": "Documentation (TEST-NET-2)", "reference": "RFC 5737"},
     {"range": "203.0.113.0/24", "name": "Documentation (TEST-NET-3)", "reference": "RFC 5737"}
   ]

@@ -17,9 +17,9 @@ Sources, each with terms that allow use in a commercial product:
 
 The ranges of src/iplists/blacklist-exclusions.json are then removed.
 
-A source that is missing, cut short, too small, too wide or too old stops the
-build and leaves the published files as they were: yesterday's list is better
-than a broken one, which every client would load.
+A source or a list that is missing, cut short, too small, too wide or too old
+stops the build and leaves the published files as they were: yesterday's list
+is better than a broken one, which every client would load.
 
 Run: python3 src/iplists/build-blacklists.py (from the repository root)
 Tests: python3 src/iplists/test_build_blacklists.py
@@ -55,6 +55,14 @@ DROP_MAX_ADDRESSES = 60_000_000
 DROP_WIDEST_PREFIX = 10
 DROP_MAX_AGE = datetime.timedelta(days=14)
 
+# Address space machines use inside their own network. Clients drop a listed
+# range that lies inside one of these (flodbadd, LOCAL_IPV4_RANGES_TO_FILTER),
+# but keep a wider one that holds it: 192.160.0.0/12 would flag every home
+# network.
+LOCAL_RANGES = [ipaddress.ip_network(r) for r in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4")]
+
 
 class SourceError(Exception):
     """A source that must not be published."""
@@ -62,8 +70,6 @@ class SourceError(Exception):
 
 def load_exclusions(path=EXCLUSIONS_FILE):
     """The ranges removed from every published list (see the file's comment)."""
-    if not os.path.exists(path):
-        return []
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     return [ipaddress.ip_network(e["range"], strict=False) for e in data.get("exclusions", [])]
@@ -156,7 +162,7 @@ def parse_drop(text, now):
     for network in networks:
         if network.prefixlen < DROP_WIDEST_PREFIX:
             raise SourceError(f"DROP lists {network}, wider than a /{DROP_WIDEST_PREFIX}")
-        if not network.is_global:
+        if not network.is_global or any(network.overlaps(local) for local in LOCAL_RANGES):
             raise SourceError(f"DROP lists {network}, which is not public address space")
     addresses = sum(n.num_addresses for n in ipaddress.collapse_addresses(networks))
     if not DROP_MIN_ADDRESSES <= addresses <= DROP_MAX_ADDRESSES:
@@ -235,8 +241,8 @@ def main(fetch=download, now=None):
     now = now or datetime.datetime.now(datetime.timezone.utc)
     try:
         blacklist = build_blacklist(fetch(DROP_URL), load_reserved(), load_exclusions(), now)
-    except (SourceError, requests.RequestException) as error:
-        print(f"ERROR: {error}", file=sys.stderr)
+    except (SourceError, requests.RequestException, OSError, ValueError, KeyError) as error:
+        print(f"ERROR: {type(error).__name__}: {error}", file=sys.stderr)
         print(f"{OUTPUT_FILE} was not changed.", file=sys.stderr)
         return 1
     write_files(database([blacklist], now))

@@ -132,6 +132,9 @@ class Refusals(unittest.TestCase):
         base = [f"5.{i // 8}.{i % 8 * 32}.0/19" for i in range(1100)]
         for local in ("10.0.0.0/16", "192.168.0.0/24", "127.0.0.0/24", "100.64.0.0/16", "169.254.0.0/24"):
             self.refused(drop(base + [local]), "not public address space")
+        # Wider than the local range it holds: clients would keep it.
+        for around in ("192.160.0.0/12", "172.0.0.0/11", "100.64.0.0/10", "224.0.0.0/16"):
+            self.refused(drop(base + [around]), "not public address space")
 
     def test_an_ipv6_range_or_host_bits(self):
         self.refused(drop(["2a14:c380:11::/48"]), "line 1 is not a record")
@@ -200,6 +203,18 @@ class Files(unittest.TestCase):
             self.assertEqual((self.directory / "blacklists-db.sig").read_text(), "yesterday's signature")
             self.assertEqual(self.files(), ["blacklists-db.json", "blacklists-db.sig"])
 
+    def test_a_missing_or_cut_short_list_of_the_repository_leaves_yesterdays_files(self):
+        for name in ("blacklist-exclusions.json", "reserved-ranges.json"):
+            path = self.directory / "src/iplists" / name
+            whole = path.read_text()
+            for damage in (path.unlink, lambda: path.write_text(whole[:100]), lambda: path.write_text("")):
+                damage()
+                status, errors = self.run_main(lambda _url: drop())
+                self.assertEqual(status, 1, name)
+                self.assertIn("blacklists-db.json was not changed", errors)
+                self.assertEqual((self.directory / "blacklists-db.json").read_text(), "yesterday")
+            path.write_text(whole)
+
 
 class Download(unittest.TestCase):
     def download(self, *answers):
@@ -229,20 +244,18 @@ class Download(unittest.TestCase):
 
 
 class CheckedInFiles(unittest.TestCase):
-    # What clients drop from a published list when they load it
-    # (flodbadd, LOCAL_IPV4_RANGES_TO_FILTER).
-    CLIENT_LOCAL = [ipaddress.ip_network(r) for r in (
-        "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
-        "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4")]
-
     def test_reserved_ranges_are_not_public_and_not_local(self):
         for network in builder.load_reserved(ROOT / builder.RESERVED_FILE):
             self.assertFalse(network.is_global, network)
-            self.assertFalse(any(network.overlaps(local) for local in self.CLIENT_LOCAL), network)
+            self.assertFalse(any(network.overlaps(local) for local in builder.LOCAL_RANGES), network)
 
-    def test_an_access_networks_own_range_is_not_listed(self):
+    def test_a_range_some_machines_use_for_themselves_is_not_listed(self):
         reserved = [str(n) for n in builder.load_reserved(ROOT / builder.RESERVED_FILE)]
-        self.assertFalse(covered(reserved, "192.0.0.2"))
+        for address, user in (("192.0.0.2", "an IPv6-only access network's host"),
+                              ("198.18.0.5", "a proxy's placeholder address"),
+                              ("198.19.249.2", "a local container"),
+                              ("198.19.0.10", "a cloud desktop's management interface")):
+            self.assertFalse(covered(reserved, address), user)
 
     def test_the_exclusions_load(self):
         self.assertIn(ipaddress.ip_network("85.203.46.0/24"),
