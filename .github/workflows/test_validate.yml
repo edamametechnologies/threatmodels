@@ -107,6 +107,12 @@ jobs:
      - name: Test the shared-infrastructure owner validator
        run: python3 src/publish/test_validate_shared_infrastructure.py
 
+     # What the published blacklist must carry (its source's credit, only the
+     # fields clients accept) and that a missing, cut short or implausible
+     # source leaves the published files as they were. Reads no network.
+     - name: Test the blacklist builder
+       run: python3 src/iplists/test_build_blacklists.py
+
      - name: Validate blacklists
        id: validate_blacklist
        run: |
@@ -132,6 +138,15 @@ jobs:
            echo "EOF" >> $GITHUB_OUTPUT
            exit 1
          fi
+
+     # One port with eight records, or three with one each, make a device's
+     # criticality High: the rule that links a record to a port, where the
+     # ports' names come from, and the notice both files carry.
+     - name: Test the port vulnerability builder
+       run: python3 src/cve/test_build_port_vulns.py
+
+     - name: Validate port vulnerabilities
+       run: python3 src/publish/validate-models.py lanscan-port-vulns-db.json
 
      # A vendor's list of ten records makes its devices' criticality Medium:
      # the rules that decide which records a vendor lists, and that a source

@@ -32,13 +32,15 @@ jobs:
         with:
           python-version: '3.11'
       
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-      
+      # The builders use Python's own library only. This one reads IANA's port
+      # registry and the whole CVE List from the CVE Program's latest release
+      # (about 700 MB), and stops when either is incomplete or the result is
+      # far smaller than the database it replaces. The token only lifts the
+      # anonymous limit of the API call that names the release.
       - name: Update port vulnerabilities database
         id: port_vulns
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           echo "Running port vulnerabilities database update..."
           python3 src/cve/build-port-vulns-db.py
@@ -67,11 +69,6 @@ jobs:
         uses: actions/setup-python@3542bca2639a428e1796aaa6a2ffef0c0f575566 # v3.1.4
         with:
           python-version: '3.11'
-      
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
       
       # The builder reads the vendor table from flodbadd and the whole CVE
       # List from the CVE Program's latest release (about 700 MB), and stops
@@ -249,21 +246,6 @@ jobs:
             fi
           done <<< "$stale"
 
-      - name: Send failure notification
-        if: |
-          needs.update-port-vulns-db.outputs.outcome == 'failure' || 
-          needs.update-vendor-vulns-db.outputs.outcome == 'failure'
-        uses: slackapi/slack-github-action@70cd7be8e40a46e8b0eced40b0de447bdb42f68e # v1.26.0
-        with:
-          channel-id: ${{ vars.SLACK_ALERTS_CHANNEL || 'C072J0U9TH7' }}
-          slack-message: |
-            GitHub vulnerability database update workflow failed:
-            Port vulns: ${{ needs.update-port-vulns-db.outputs.outcome }}
-            Vendor vulns: ${{ needs.update-vendor-vulns-db.outputs.outcome }}
-            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-
       - name: Send success notification
         if: |
           needs.update-port-vulns-db.outputs.outcome == 'success' && 
@@ -278,4 +260,25 @@ jobs:
             - Auto-merge enabled (will merge after checks pass)
             ${{ github.server_url }}/${{ github.repository }}/pull/${{ steps.create-pr.outputs.pull-request-number }}
         env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }} 
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+
+  # A builder that stops (a source missing or cut short, a result far from the
+  # present one) fails its job, process-results is skipped, and main keeps the
+  # databases it has: a step of process-results could not say so.
+  notify-failure:
+    needs: [update-port-vulns-db, update-vendor-vulns-db, process-results]
+    if: ${{ failure() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Send failure notification
+        uses: slackapi/slack-github-action@70cd7be8e40a46e8b0eced40b0de447bdb42f68e # v1.26.0
+        with:
+          channel-id: ${{ vars.SLACK_ALERTS_CHANNEL || 'C072J0U9TH7' }}
+          slack-message: |
+            GitHub vulnerability database update workflow failed:
+            Port vulns: ${{ needs.update-port-vulns-db.result }}
+            Vendor vulns: ${{ needs.update-vendor-vulns-db.result }}
+            Pull request: ${{ needs.process-results.result }}
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

@@ -38,8 +38,6 @@ list, but for the publisher that names itself in the product instead
 """
 
 import argparse
-import hashlib
-import json
 import os
 import re
 import sys
@@ -49,6 +47,8 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cve_list  # noqa: E402
+import vulns_db  # noqa: E402
+from vulns_db import BuildError  # noqa: E402
 
 DATABASE = "./lanscan-vendor-vulns-db.json"
 # A record is kept while its year is at most this many years back.
@@ -96,14 +96,6 @@ OTHER_VENDOR = frozenset("""aces century checkpoint coder cursor eclipse everest
 
 BRACKETED = re.compile(r"\([^)]*\)|（[^）]*）")
 WORD = re.compile(r"[a-z0-9]+")
-
-# A rebuild that lists fewer than this share of the present vendors or rows is
-# a decision, not a rebuild (--accept-large-change).
-LARGE_CHANGE = 0.5
-
-
-class BuildError(Exception):
-    """A source that is not what it should be, or a result that is not a rebuild."""
 
 
 def words(text):
@@ -229,58 +221,20 @@ def build(names, records):
     reached = {resolve(name, found) for name in names}
     entries = []
     for key in sorted((key for key in found if key in reached), key=lambda key: (key.lower(), key)):
-        listed = sorted(found[key], key=cve_order)
+        listed = sorted(found[key], key=vulns_db.cve_order)
         entries.append({
             "vendor": key,
             "count": len(listed),
-            "vulnerabilities": [{"name": cve, "description": descriptions[cve].replace('"', "'")}
-                                for cve in listed],
+            "vulnerabilities": [vulns_db.row(cve, descriptions[cve]) for cve in listed],
         })
     return entries
 
 
-def cve_order(name):
-    year, number = name.split("-")[1:3]
-    return int(year), int(number)
-
-
-def ordinal(day):
-    if 10 <= day % 100 <= 20:
-        return "th"
-    return {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
-
-
-def content_hash(data):
-    unsigned = dict(data, signature="")
-    return hashlib.sha256(json.dumps(unsigned, sort_keys=True).encode("utf-8")).hexdigest()
-
-
 def check_size(entries, present, accept_large_change):
-    """Refuse a result that lists far less than the database it replaces."""
     was = present.get("vulnerabilities", [])
-    for what, now, before in (
-            ("vendors", len(entries), len(was)),
-            ("rows", sum(entry["count"] for entry in entries),
-             sum(len(entry["vulnerabilities"]) for entry in was))):
-        if now == 0 or now < before * LARGE_CHANGE:
-            message = "{} {} where the present database lists {}".format(now, what, before)
-            if now == 0 or not accept_large_change:
-                raise BuildError(message + " (--accept-large-change takes a result that is not empty)")
-            print("Accepted: " + message)
-
-
-def write(entries, present, path, today):
-    data = {"date": present.get("date", ""), "signature": "", "vulnerabilities": entries}
-    if not present.get("signature") or present["signature"] != content_hash(data):
-        print("Content changed - updating date.")
-        data["date"] = today.strftime("%B {}{} %Y".format(today.day, ordinal(today.day)))
-    else:
-        print("Content unchanged - keeping original date.")
-    data["signature"] = content_hash(data)
-    with open(path, "w") as database:
-        json.dump(data, database, indent=4, sort_keys=True)
-    with open(path.removesuffix(".json") + ".sig", "w") as signature:
-        signature.write(data["signature"])
+    vulns_db.check_size("vendors", len(entries), len(was), accept_large_change)
+    vulns_db.check_size("rows", sum(entry["count"] for entry in entries),
+                        sum(len(entry["vulnerabilities"]) for entry in was), accept_large_change)
 
 
 def main():
@@ -292,13 +246,7 @@ def main():
     parser.add_argument("--accept-large-change", action="store_true")
     args = parser.parse_args()
 
-    try:
-        with open(args.database) as database:
-            present = json.load(database)
-    except FileNotFoundError:
-        print("No existing database found. Creating a new one.")
-        present = {}
-
+    present = vulns_db.read(args.database)
     today = datetime.now()
     try:
         names = load_table(args.vendor_table)
@@ -311,7 +259,7 @@ def main():
     except (BuildError, cve_list.CveListError) as error:
         sys.exit("Vendor vulnerabilities not rebuilt: {}".format(error))
     print("{} vendors, {} rows.".format(len(entries), sum(entry["count"] for entry in entries)))
-    write(entries, present, args.database, today)
+    vulns_db.write(entries, present, args.database, today)
     print("Database update completed.")
 
 

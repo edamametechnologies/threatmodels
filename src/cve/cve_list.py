@@ -115,8 +115,15 @@ def declared_vendors(record):
     return sorted(vendors)
 
 
-def records(archive, first_year, last_year):
-    """Yield (name, description, declared vendors) of the published records of the years asked.
+def declared_names(record):
+    """The vendors and the products the record's publisher names as affected, as it spells them."""
+    affected = record.get("containers", {}).get("cna", {}).get("affected") or []
+    products = {str(entry.get("product") or "").strip() for entry in affected if isinstance(entry, dict)}
+    return sorted(products.union(declared_vendors(record)) - {""})
+
+
+def records(archive, first_year, last_year, declared=declared_vendors):
+    """Yield (name, description, what `declared` reads) of the published records of the years asked.
 
     A year is the one in the record's name, as the builders count age. Raises
     once the archive is read when a year that is over holds fewer records than
@@ -136,7 +143,7 @@ def records(archive, first_year, last_year):
             if not description:
                 continue
             counts[int(match.group(1))] += 1
-            yield match.group(2), description, declared_vendors(record)
+            yield match.group(2), description, declared(record)
     # The last two years asked are the present one and the next, whose names
     # are already given out.
     short = {year: count for year, count in counts.items()

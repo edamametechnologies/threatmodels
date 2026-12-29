@@ -478,6 +478,14 @@ def _check_target_url(url: str, ctx: str) -> None:
     print(error_msg)
     raise ValueError(error_msg)
 
+def _validate_cve_notice(data: dict) -> None:
+    """A copy of CVE text carries MITRE's copyright designation and licence (src/cve/vulns_db.py)."""
+    notice = data.get('notice')
+    if not isinstance(notice, str) or not all(part in notice for part in (
+            "Copyright ©", "The MITRE Corporation", "CVE Usage: MITRE hereby grants you")):
+        raise ValueError("'notice' must hold MITRE's copyright designation and the CVE licence")
+
+
 # Validate validate_lanscan-port-vulns against this VulnerabilityInfoList Rust structure
 # #[derive(Serialize, Deserialize, Debug, Clone, Ord, Eq, PartialEq, PartialOrd)]
 # pub struct VulnerabilityInfo {
@@ -509,10 +517,13 @@ def _check_target_url(url: str, ctx: str) -> None:
 #     pub http_ports: HashMap<u16, VulnerabilityPortInfo>,
 #     pub https_ports: HashMap<u16, VulnerabilityPortInfo>,
 # }
+#
+# The file also carries "notice", which no client reads: serde ignores a root
+# key the structure does not name. The entries' own keys stay exact.
 def validate_lanscan_port_vulns(filename: str) -> None:
     allowed_keys_vulnerability_info = {'name', 'description'}
     allowed_keys_vulnerability_port_info = {'port', 'name', 'description', 'vulnerabilities', 'count', 'protocol'}
-    allowed_keys_vulnerability_info_list = {'date', 'signature', 'vulnerabilities'}
+    allowed_keys_vulnerability_info_list = {'date', 'notice', 'signature', 'vulnerabilities'}
 
     with open(filename, 'r', encoding="utf-8") as file:
         data = json.load(file)
@@ -523,9 +534,31 @@ def validate_lanscan_port_vulns(filename: str) -> None:
     if set(data.keys()) != allowed_keys_vulnerability_info_list:
         raise ValueError(f"Unexpected keys [{data.keys()}] in JSON data at root")
 
+    _validate_cve_notice(data)
+
+    # A client probes every listed port on every host (MOST_PORTS of
+    # src/cve/build-port-vulns-db.py).
+    if len(data['vulnerabilities']) > 5099:
+        raise ValueError(f"{len(data['vulnerabilities'])} ports: at most 5099")
+
+    previous = 0
     for i, vuln in enumerate(data['vulnerabilities']):
         if not isinstance(vuln, dict) or set(vuln.keys()) != allowed_keys_vulnerability_port_info:
             raise ValueError(f"Unexpected keys [{vuln.keys()}] in VulnerabilityPortInfo at 'vulnerabilities[{i}]'")
+
+        # A client keys the entries by port and probes every one of them.
+        port = vuln['port']
+        if type(port) is not int or not previous < port <= 65535:
+            raise ValueError(f"'port' at 'vulnerabilities[{i}]' must be 1 to 65535, in order and once each: {port}")
+        previous = port
+        if vuln['protocol'] not in ('http', 'https', 'tcp'):
+            raise ValueError(f"'protocol' of port {port} must be http, https or tcp: {vuln['protocol']}")
+        if type(vuln['count']) is not int or vuln['count'] != len(vuln['vulnerabilities']):
+            raise ValueError(f"'count' of port {port} is not the number of its records: {vuln['count']}")
+        # A client grades a device High from one port that lists eight records;
+        # only an open web server is meant to do so.
+        if vuln['count'] >= 8 and port not in (80, 443):
+            raise ValueError(f"port {port} lists {vuln['count']} records; only 80 and 443 may list more than 7")
 
         for j, v in enumerate(vuln['vulnerabilities']):
             if not isinstance(v, dict) or set(v.keys()) != allowed_keys_vulnerability_info:
@@ -1633,7 +1666,7 @@ def validate_blacklist(filename: str) -> None:
 # Validate vendor vulnerabilities against the structure used in build-vendor-vulns-db.py
 def validate_vendor_vulns(filename: str) -> None:
     """Validate vendor vulnerabilities database"""
-    allowed_keys_root = {'date', 'signature', 'vulnerabilities'}
+    allowed_keys_root = {'date', 'notice', 'signature', 'vulnerabilities'}
     allowed_keys_vendor = {'vendor', 'vulnerabilities', 'count'}
     allowed_keys_vulnerability = {'name', 'description'}
 
@@ -1646,6 +1679,8 @@ def validate_vendor_vulns(filename: str) -> None:
     actual_keys = set(data.keys())
     if not actual_keys == allowed_keys_root:
         raise ValueError(f"Unexpected keys [{actual_keys}] in JSON data at root")
+
+    _validate_cve_notice(data)
 
     if not isinstance(data['vulnerabilities'], list):
         raise ValueError("'vulnerabilities' must be a list")

@@ -46,20 +46,45 @@ EDAMAME Security relies on several specialized databases that power its detectio
 
 ### Port Vulnerability Database
 
-The `lanscan-port-vulns-db.json` database catalogs vulnerabilities associated with TCP ports. This database is automatically generated and updated using the `build-port-vulns-db.py` script which:
+`lanscan-port-vulns-db.json` lists the TCP ports a client looks at. A client reads it for the ports a LAN scan probes and how it probes each (`protocol`), for the name of a session's service (`name`), for the text shown beside an open port (`description`), and for the CVE records of that port. One port with eight records, or three ports with one each, make a device's criticality High.
 
-1. Retrieves port service descriptions from Nmap's service database
-2. Queries the MITRE CVE database for vulnerabilities associated with each port
-3. Filters vulnerabilities to include only those from the past 5 years
-4. Verifies that vulnerability descriptions explicitly mention the port
-5. Adds metadata including service names, descriptions, and protocol information
-6. Generates a cryptographic signature for database integrity verification
+`src/cve/build-port-vulns-db.py` builds it from two sources:
 
-The database is updated **monthly** via a scheduled GitHub Actions workflow (`.github/workflows/update_vulns_db.yml`).
+1. **The names**: IANA's [Service Name and Transport Protocol Port Number Registry](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml), its CSV, which IANA makes available under [CC0 1.0](https://www.iana.org/help/licensing-terms) (terms read on 2026-12-28), and `SERVICES` in the script, our own table for the well-known services IANA does not list, or lists under a name that does not help a reader ("iRDMI" for 8000). Each entry was written from the page of the product or protocol whose address stands beside it; the service files of nmap and Wireshark were neither consulted nor copied.
+2. **The CVE List**: the CVE Program's bulk download (`src/cve/cve_list.py`), from which it keeps the published records of the last three years.
 
-Its builder still asks `cve.mitre.org`'s keyword search, which was retired: every lookup comes back empty and the run changes nothing, so the database is that of April 2026 until the builder reads the CVE List (`src/cve/cve_list.py`) as the vendor builder does.
+A LAN scan probes every listed port on every host, so the list holds at most 5,099 ports (`MOST_PORTS`), as many as it had before the names came from IANA. Left out are the ports nobody is likely to answer on:
 
-The port vulnerability database enables EDAMAME Security to identify potentially vulnerable services running on endpoints within a network scan.
+| Left out (December 29th 2026) | ports |
+|---|---|
+| not registered for TCP (registered for UDP only, or without a transport) | 365 |
+| registered as discard, reserved or historic | 2 |
+| registered before IANA kept dates and untouched since, port 1024 or above: | |
+| – with nobody to contact | 586 |
+| – that only continues the run of ports of the same registrant | 276 |
+| – for a licence manager | 146 |
+
+A port of a service in common use (the script's tables), a port a device profile reads and a port with a CVE record are listed all the same.
+
+A record has no field for a port, so the port is read in its description, and a record is listed under a port only when:
+
+1. the description writes it as a TCP port ("TCP port 445", "port 445/tcp", "445 (TCP)"); for 80 and 443 the web service beside the port says as much ("HTTP service (port 80)");
+2. its sentence is about a service that others reach on that port: not on the loopback address, not a source or client port, not a connection the product makes, not a malicious server;
+3. the record is about the service the port is registered for, because a client shows it under that name: the description names it, by its registered name or a usual one (`SPOKEN`), or by a word `SERVICES` gives for what uses the port by default (Webmin for 10000). With such a word in the same sentence, "port 10000" is enough without "TCP", unless the sentence speaks of UDP or QUIC. For a port only `SERVICES` names, the sentence says that a service is reached on it;
+4. the record is about a product that generally answers on that port, because a client knows that a port is open and not which product opened it. One of the vendors or products the record declares as affected is named by what a client shows for the port ("TrueConf Videoconference Service"), or is a usual implementation of its protocol (`IMPLEMENTATIONS`: Samba and Windows for 445, OpenSSH for 22). One maker's flaw in its own SMB or SSH service says nothing of the other computers that share files, and is not listed. On the ports of `EVERY_MAKER` (the web's 80, 443, 8000, 8080, 8443 and 8888, telnet, RTSP, raw printing) what answers is each maker's own program, and a record of any maker counts. A port without a name, or that several products share (`http-alt`), lists no record;
+5. on a port other than 80 and 443, it is one of the seven newest: only an open web server makes a device High by itself.
+
+The rule chooses precision over coverage. A record that names a port without "TCP" (but for the web and the words of `SERVICES`), that names no port at all, that declares no product, or that is about one maker's product on a port others use is in no list. The build prints the ports that list their first record.
+
+| | April 2026 | December 29th 2026 |
+|---|---|---|
+| ports | 5,099 | 5,021 |
+| ports with records | 77 | 15 (12 of the 77, and 548, 1069 and 4307) |
+| records, one row per port | 154 | 180 (143 of them on 80 and 443) |
+
+All links but the web's were read one by one, and the web's by their form. The build stops, and changes nothing, when the registry or the CVE archive is not complete, when the result holds less than half the ports, or half the ports with records, of the database it replaces, when port 80 lists fewer than eight records, or when the list holds more than 5,099 ports.
+
+The database is rebuilt **monthly** by `.github/workflows/update_vulns_db.yml`. Tests: `python3 src/cve/test_build_port_vulns.py`.
 
 ### Vendor Vulnerability Database
 
@@ -88,7 +113,7 @@ The database is rebuilt **monthly** by `.github/workflows/update_vulns_db.yml`. 
 
 ### CVE data
 
-`lanscan-vendor-vulns-db.json` and `lanscan-port-vulns-db.json` hold the names and descriptions of records of the CVE List, under its terms of use (https://www.cve.org/Legal/TermsOfUse):
+`lanscan-vendor-vulns-db.json` and `lanscan-port-vulns-db.json` hold the names and descriptions of records of the CVE List, under its terms of use (https://www.cve.org/Legal/TermsOfUse), which both files carry under the key `notice`:
 
 > Copyright © 1999-2026, The MITRE Corporation. CVE is a trademark and the CVE logo is a registered trademark of The MITRE Corporation.
 >
@@ -202,17 +227,26 @@ After editing, run `python3 src/publish/update-models.py cve-detection-params-db
 
 ### Blacklist Database
 
-The `blacklists-db.json` database catalogs known malicious or unwanted IP addresses and ranges sourced from public blocklists. This database is automatically generated and updated by the `build-blacklists.py` script, which:
+The `blacklists-db.json` database lists IP address ranges that a machine has no good reason to talk to. EDAMAME Security flags a connection to one of them. `src/iplists/build-blacklists.py` builds it from two sources:
 
-1.  Downloads IP lists from predefined sources. Currently, it uses the `firehol_level1` list (`https://raw.githubusercontent.com/ktsaou/blocklist-ipsets/master/firehol_level1.netset`), known for basic protection with minimal false positives.
-2.  Parses the downloaded content, removing comments and extracting IP addresses or CIDR ranges.
-3.  Structures the data, including metadata such as the source URL, description, and last update time for each list.
-4.  Stores the collected IP ranges within the JSON structure.
+| Source | What it lists | Terms |
+|---|---|---|
+| [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | Networks hijacked or leased by spammers and cybercriminals | [Free of charge](https://www.spamhaus.org/drop/terms/), with credit to The Spamhaus Project; the list's date and copyright line stay with the data |
+| `src/iplists/reserved-ranges.json` | Ranges [IANA reserves](https://www.iana.org/assignments/iana-ipv4-special-registry/) and no public host uses | [Public domain (CC0)](https://www.iana.org/help/licensing-terms) |
+
+The builder:
+
+1.  Downloads DROP from Spamhaus, at most once a day, as Spamhaus asks.
+2.  Refuses a list that is cut short, too small, too wide, too old or without its copyright line. The build then fails and the published list stays as it was.
+3.  Merges the two sources and removes the ranges of `src/iplists/blacklist-exclusions.json`, each listed there with its reason.
+4.  Writes the credit, DROP's date and its copyright line in the list's `description`. They have no field of their own because clients refuse a field they do not know.
 5.  Generates a cryptographic signature based on the blacklist content for integrity verification.
 
-The database is updated **daily** via a scheduled GitHub Actions workflow (`.github/workflows/update_blacklists_db.yml`).
+The list is named `firehol_level1` because it used to be FireHOL's level 1 list. Only the name is kept, so that a session flagged before and after the change reads the same.
 
-This database enables EDAMAME Security to identify connections to potentially harmful IP addresses.
+The database is updated **daily** via a scheduled GitHub Actions workflow (`.github/workflows/update_blacklists_db.yml`). Tests: `python3 src/iplists/test_build_blacklists.py`.
+
+**Credit.** This database contains data from the Spamhaus DROP list, (c) The Spamhaus Project SLU, <https://www.spamhaus.org/drop/>.
 
 ### Database Integrity and Updates
 
