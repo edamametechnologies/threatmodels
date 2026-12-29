@@ -133,6 +133,15 @@ jobs:
            exit 1
          fi
 
+     # One port with eight records, or three with one each, make a device's
+     # criticality High: the rule that links a record to a port, where the
+     # ports' names come from, and the notice both files carry.
+     - name: Test the port vulnerability builder
+       run: python3 src/cve/test_build_port_vulns.py
+
+     - name: Validate port vulnerabilities
+       run: python3 src/publish/validate-models.py lanscan-port-vulns-db.json
+
      # A vendor's list of ten records makes its devices' criticality Medium:
      # the rules that decide which records a vendor lists, and that a source
      # which yields nothing stops the build.

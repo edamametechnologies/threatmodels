@@ -1,245 +1,396 @@
-import aiohttp
-import asyncio
-from bs4 import BeautifulSoup
-import json
-import re
-from datetime import datetime
-import hashlib
+#!/usr/bin/env python3
+"""Build lanscan-port-vulns-db.json: the TCP ports a client looks at, their names and their CVE records.
 
-verbosity_level = 1
-# Limit the age of vulnerabilities to keep in the database
+A client reads this file for five things (flodbadd src/port_vulns.rs): the
+ports a LAN scan probes, how it probes each ("protocol"), the name of a
+session's service, the text shown beside an open port, and the CVE records of
+that port. The records weigh most: one port with 8 of them, or three ports with
+one each, make a device's criticality High.
+
+Names and descriptions come from IANA's Service Name and Transport Protocol
+Port Number Registry, which IANA publishes under CC0 1.0. A port has the name
+registered for TCP; where there is none, the one registered without a
+transport, then the one registered for UDP (a client names a UDP session from
+the same list). UNREGISTERED holds the few ports in wide use that IANA does not
+list, each from its own product's documentation.
+
+Records come from the CVE Program's list (cve_list.py). A record has no field
+for a port, so the port is read in its English description, and a wrong link is
+a false alert on a user's device. A record is listed under a port when all of
+this holds:
+
+1. The description writes the port as a TCP port: "TCP port 445", "TCP ports
+   139 and 445", "port 445/tcp", "445/TCP", "port 445 (TCP)". "Port 445" alone
+   is not enough: many of those are a URL in an example, a UDP port or a
+   setting. For 80 and 443 the web service beside the port says as much:
+   "HTTP service (port 80)", "webserver listening on ports 80 and 443".
+   Ranges, port 0 and the ports from 49152 up are no service's port.
+2. Its sentence is about a service that others reach on that port. It is not
+   when it speaks of the loopback address, of the client's or the source port,
+   of a connection the product makes (SSRF, outbound), or of what is not
+   affected, and when the attacker is the server.
+3. The port is the one of the service the record is about, because a client
+   shows the record under the port's registered name: the description also
+   names that service, by its registered name or a usual one (SPOKEN). A port
+   nobody registered has no name to contradict; there the sentence has to say
+   that a service is reached on it.
+4. A port other than 80 and 443 lists its newest records, at most
+   LISTED_ELSEWHERE. Only an open web server makes a device High by itself.
+
+What this leaves out, on purpose: a record that names a port without "TCP", a
+product's record that names no port ("a flaw in OpenSSH"), and a product on a
+port registered to something else (a NAS on 8080 that the record does not call
+a web interface).
+"""
+
+import argparse
+import csv
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import urllib.request
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cve_list  # noqa: E402
+import vulns_db  # noqa: E402
+from vulns_db import BuildError  # noqa: E402
+
+DATABASE = "./lanscan-port-vulns-db.json"
+PROFILES = "./lanscan-profiles-db.json"
+# A record is kept while its year is at most this many years back.
 entry_year_limit = 3
 
-def get_ordinal_suffix(day):
-    """Get the ordinal suffix for a day number (1st, 2nd, 3rd, 4th, etc.)"""
-    if 10 <= day % 100 <= 20:
-        suffix = 'th'
-    else:
-        suffix = {1: 'st', 2: 'nd', 3: 'rd'}.get(day % 10, 'th')
-    return suffix
+# IANA's registry. Terms read on 2026-12-28, https://www.iana.org/help/licensing-terms:
+# the registries are made available under CC0 1.0 (public domain dedication).
+REGISTRY_URL = ("https://www.iana.org/assignments/service-names-port-numbers/"
+                "service-names-port-numbers.csv")
+REGISTRY_COLUMNS = {"Service Name", "Port Number", "Transport Protocol", "Description"}
+# The fewest named ports a complete registry holds (6,325 on 2026-12-28).
+REGISTRY_FLOOR = 5500
+TRANSPORTS = ("tcp", "", "udp")      # in the order a port's name is taken
+# A second row repeats a name in the characters allowed today, with this note.
+REPLACES = re.compile(r"\s*IANA assigned this well-formed service name as a replacement for .*$")
+# Where the registry's first name of a port is not the one in use.
+IN_USE = {465: "submissions", 1701: "l2tp"}
 
-async def load_port_descriptions(url):
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url) as response:
-            text = await response.text()
-            port_services = {}
-            for line in text.splitlines():
-                if line.strip() and not line.startswith('#'):
-                    parts = line.split()
-                    service_name = parts[0]
-                    port_protocol = parts[1]
-                    port, protocol = port_protocol.split('/')
-                    if protocol.lower() == 'tcp' and service_name.lower() != 'unknown':
-                        description = line.split('#', 1)[1].strip() if '#' in line else ''
-                        port_services[port] = {"name": service_name, "description": description}
-            log("Loaded port descriptions.", 1)
-            return port_services
+# Ports in wide use that IANA does not register: (name, description). Each was
+# read on 2026-12-28 in the product's own documentation or source.
+UNREGISTERED = {
+    # tigervnc.org/doc/Xvnc.html: "5900 plus the display number".
+    5901: ("rfb-1", "Remote Framebuffer (VNC), display 1"),
+    5902: ("rfb-2", "Remote Framebuffer (VNC), display 2"),
+    # teamviewer.com, "Ports and URLs used by TeamViewer".
+    5938: ("teamviewer", "TeamViewer remote control"),
+    # bittorrent.org/beps/bep_0003.html.
+    6881: ("bittorrent", "BitTorrent peer"),
+    # home-assistant.io/integrations/http.
+    8123: ("home-assistant", "Home Assistant"),
+    # manual.mikrotik.com, "Services".
+    8291: ("winbox", "MikroTik RouterOS WinBox"),
+    8728: ("routeros-api", "MikroTik RouterOS API"),
+    8729: ("routeros-api-ssl", "MikroTik RouterOS API over TLS"),
+    # github.com/bitcoin/bitcoin, src/kernel/chainparams.cpp.
+    8333: ("bitcoin", "Bitcoin peer"),
+    18333: ("bitcoin-testnet", "Bitcoin peer, test network"),
+    # kubernetes.io/docs/reference/networking/ports-and-protocols.
+    10250: ("kubelet", "Kubernetes kubelet API"),
+    # rabbitmq.com/docs/networking.
+    15672: ("rabbitmq-mgmt", "RabbitMQ management interface"),
+    25672: ("rabbitmq-dist", "RabbitMQ inter-node communication"),
+    # minecraft.wiki/w/Server.properties, "server-port".
+    25565: ("minecraft", "Minecraft server"),
+    # mongodb.com/docs/manual/reference/default-mongodb-port.
+    27018: ("mongodb-shard", "MongoDB shard server"),
+    27019: ("mongodb-config", "MongoDB config server"),
+    # Yeelight WiFi Light Inter-Operation Specification.
+    55443: ("yeelight", "Yeelight local control"),
+    # github.com/libimobiledevice/libimobiledevice, src/lockdown.c.
+    62078: ("lockdownd", "Apple device pairing and sync (iPhone, iPad)"),
+}
 
-async def purge_old_entries(port_entry, data_semaphore, tcp_port):
-    async with data_semaphore:
-        # Purge old entries if any (with verbosity)
-        current_year = datetime.now().year
-        for vulnerability in port_entry["vulnerabilities"]:
-            if current_year - int(re.search(r"\d{4}", vulnerability["name"]).group()) > 3:
-                log(f"Removing old CVE {vulnerability['name']} from port {tcp_port}.", 1)
-                port_entry["vulnerabilities"].remove(vulnerability)
+# How a client probes a port: "http" and "https" ports are asked for a page,
+# and one that answers something else is not reported as open. The registry's
+# text says which are web ports; these are, and it does not say so.
+WEB = {
+    631: "http",      # IPP is carried over HTTP (RFC 8010).
+    8000: "http",
+    8888: "http",
+    10000: "https",   # Webmin.
+}
+
+# Words a description uses for a port's service besides its registered name.
+WEB_WORDS = r"https?|httpd|web|webserver|soap"
+SPOKEN = {
+    20: "ftp", 21: "ftps?|sftp", 22: "sshd?|openssh|dropbear|sftp", 23: "telnetd?", 25: "smtp|exim",
+    53: "dns", 69: "tftp", 80: WEB_WORDS, 102: r"s7|cotp|mms|iso.on.tcp", 110: "pop3?",
+    111: "rpcbind|portmapper", 135: r"ms.?rpc|dcom", 139: "netbios|smb|samba", 143: "imap4?",
+    389: "ldap", 443: WEB_WORDS + "|tls|ssl", 445: "smb[0-9]?|cifs|samba", 502: "modbus",
+    515: "lp[dr]", 548: "afp|netatalk|dsi", 554: "rtsp", 631: "ipps?|cups", 636: "ldaps?",
+    873: "rsyncd?", 1099: "rmi", 1433: "mssql|sql server|tds", 1521: "oracle", 1723: "pptp",
+    1883: "mqtt", 1935: "rtmp", 2049: "nfsd?", 2375: "docker", 2376: "docker",
+    3306: "mysql|mariadb", 3389: "rdp|remote desktop", 5060: "sip", 5061: "sips?", 5222: "xmpp",
+    5432: "postgres(?:ql)?", 5672: "amqp", 5900: "vnc|rfb", 6379: "redis",
+    7547: r"cwmp|tr-?0?69", 8008: WEB_WORDS, 8080: WEB_WORDS, 8883: "mqtt",
+    9100: "pjl|printer job language|jetdirect", 9418: "git", 11211: "memcached?",
+    27017: "mongo(?:db)?",
+}
+
+# The first port of the dynamic range (RFC 6335): no service's own.
+DYNAMIC = 49152
+# A client grades a device High from one port that lists this many records.
+HIGH = 8
+WEB_SERVERS = (80, 443)
+LISTED_ELSEWHERE = HIGH - 1
+
+# A port number: not a part of a version or an address ("4.0.0"), nor a range.
+NUMBER = r"(?<![\d.])\d{1,5}(?!\d|\.\d|\s*(?:-|–|to|through)\s*\d)"
+TRANSPORT = r"(?:tcp|udp|sctp)"
+# "TCP ports 139, 445 and 5000", "port 445/tcp", "ports TCP 80 and UDP 53".
+PORTS = re.compile(
+    rf"\b(?P<before>{TRANSPORT}(?:\s*(?:/|and|or)\s*{TRANSPORT})?[ /-]+)?ports?\b"
+    rf"(?P<between>\s*(?:numbers?\s*)?(?:\(\s*)?(?:(?:by )?default,?[: ]*)?(?:{TRANSPORT}[ /:]*)?)"
+    rf"(?P<list>{NUMBER}(?:/{TRANSPORT}(?:/{TRANSPORT})?)?"
+    rf"(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|\s*&\s*|\s*/\s*)"
+    rf"(?:{TRANSPORT}[ /:]*)?(?:ports?\s+)?{NUMBER}(?:/{TRANSPORT}(?:/{TRANSPORT})?)?)*)"
+    rf"(?P<after>\s*\(?{TRANSPORT}\b)?", re.I)
+LISTED = re.compile(rf"(?P<before>{TRANSPORT}[ /:]*)?(?:ports?\s+)?(?P<port>{NUMBER})(?P<after>(?:/{TRANSPORT})*)", re.I)
+# "TCP/445", "445/tcp". Not "TCP 4": that is a product's version.
+SHORT = re.compile(rf"\b(?P<before>{TRANSPORT})/(?P<port>{NUMBER})|(?P<port2>{NUMBER})/(?P<after>{TRANSPORT})\b", re.I)
+# "HTTP port 80", "HTTP service (port 80)", "webserver listening on ports 80
+# and 443", "port 80 (HTTP)". Not "over HTTPS on port 443", which is as often a
+# connection the product makes, nor "HTTPS URLs with port 80".
+WEB_PORTS = re.compile(
+    rf"\b(?:https?|web ?server|web)(?:\s+(?:server|service|interface|rest|api)){{0,2}}"
+    rf"\s*(?:\(|(?:listening|running|exposed|reachable|requests)\s+(?:on|to)\s+)?"
+    rf"ports?\s+(?P<list>{NUMBER}(?:(?:\s*,\s*|\s+and\s+|\s+or\s+){NUMBER})*)"
+    rf"|\bports?\s+(?P<list2>{NUMBER})\s*\(https?\)", re.I)
+
+SENTENCE = re.compile(r"(?<=[.!?;])\s+(?=[A-Z0-9\"'(`*])")
+NOT_REACHED = re.compile(
+    r"\blocal[- ]?host\b|\bloopback\b|\b127\.0\.0\.\d|::1\b"
+    r"|\boutbound\b|\bSSRF\b|\bserver-side request"
+    r"|\b(?:source|src|client|peer|remote|ephemeral) ports?\b"
+    r"|\bnot (?:affected|present|required|vulnerable)\b|\bother than\b|\brather than\b"
+    r"|\bNOTE:"
+    r"|\b(?:malicious|rogue|hostile|attacker-controlled)\s+(?:[\w/-]+\s+){0,3}(?:servers?|brokers?)\b"
+    r"|\bmonitored network\b", re.I)
+REACHED = re.compile(
+    r"\blisten(?:s|ing|er)?\b|\bservices?\b|\bexpos(?:es|ed|ing)\b|\bservers?\b|\bdaemon\b"
+    r"|\binterface\b|\bendpoints?\b|\bbinds?\b|\bbound\b|\breachable\b", re.I)
 
 
-async def fetch_and_update_cve_data(semaphore, data_semaphore, session, tcp_port, port_descriptions, existing_data, port_lookup):
-    url = f"https://cve.mitre.org/cgi-bin/cvekey.cgi?keyword=tcp+{tcp_port}"
-    attempt = 0
-    max_retries = 10
-    while attempt < max_retries:
-        try:
-            async with semaphore:
-                log(f"Fetching data for port {tcp_port} (url {url})", 2)
+def read_registry(text):
+    """port -> every (name, description) registered for its first transport of TRANSPORTS."""
+    rows = csv.DictReader(io.StringIO(text, newline=""))
+    if not REGISTRY_COLUMNS <= set(rows.fieldnames or ()):
+        raise BuildError("the port registry has not the expected columns: {}".format(rows.fieldnames))
+    found = {}
+    for row in rows:
+        name, transport = row["Service Name"], row["Transport Protocol"]
+        ports = re.fullmatch(r"(\d+)(?:-(\d+))?", row["Port Number"] or "")
+        if not name or not ports or transport not in TRANSPORTS:
+            continue
+        description = REPLACES.sub("", " ".join((row["Description"] or "").split()))
+        for port in range(int(ports.group(1)), int(ports.group(2) or ports.group(1)) + 1):
+            found.setdefault(port, {}).setdefault(transport, []).append((name, description))
+    if len(found) < REGISTRY_FLOOR:
+        raise BuildError("the port registry names {} ports, a complete one at least {}".format(
+            len(found), REGISTRY_FLOOR))
+    return {port: next(names[transport] for transport in TRANSPORTS if transport in names)
+            for port, names in found.items()}
 
-                # Use the port_lookup dictionary for faster lookups
-                port_entry = port_lookup.get(tcp_port)
-                if not port_entry:
-                    log(f"Port {tcp_port} not found in the database.", 1)
-                else:
-                    await purge_old_entries(port_entry, data_semaphore, tcp_port)
 
-                async with session.get(url) as response:
-                    if response.status == 200:
-                        soup = BeautifulSoup(await response.text(), 'html.parser')
-                        table = soup.find('div', {'id': 'TableWithRules'})
-                        rows = table.find_all('tr') if table else []
-                        log(f"Checking port {tcp_port}... Found {len(rows) - 1} rows.", 1)
-                        for row in rows[1:]:
-                            cols = row.find_all('td')
-                            if len(cols) == 2:
-                                cve_name, cve_description = cols[0].text.strip(), cols[1].text.strip()
-                                # Check if the description contains the port number (port xxxx or tcp/xxxx)
-                                if re.search(rf"\b(port |tcp\/){tcp_port}\b", cve_description, re.IGNORECASE):
-                                    # Make sure the cve description will be encodable in a JSON string by removing illegal characters like quotes
-                                    cve_description = cve_description.replace('"', "'")
-                                    await update_cve_data(data_semaphore, cve_name, cve_description, tcp_port, port_descriptions, existing_data, port_lookup)
-                                else:
-                                    log(f"Skipping CVE {cve_name} for port {tcp_port} because it does not mention the port number.", 2)
-                                    log(f"Description: {cve_description}", 3)
-                    else:
-                        log(f"Received bad response status: {response.status}", 2)
-                        raise aiohttp.ClientError(f"Bad response: {response.status}")
-                break
-        except Exception as e:
-            log(f"Error fetching data for port {tcp_port}: {e}. Retrying...", 2)
-            attempt += 1
-            await asyncio.sleep(2)
-    if attempt == max_retries and verbosity_level >= 1:
-        print(f"Failed to fetch data for port {tcp_port} after {max_retries} retries.")
+def load_registry(source):
+    if re.match(r"^https?://", source):
+        request = urllib.request.Request(source, headers={"User-Agent": "port-registry-reader"})
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return read_registry(response.read().decode("utf-8"))
+    with open(source, encoding="utf-8", newline="") as registry:
+        return read_registry(registry.read())
 
-async def update_cve_data(data_semaphore, cve_name, cve_description, tcp_port, port_descriptions, existing_data, port_lookup):
-    async with data_semaphore:
-        current_year = datetime.now().year
-        cve_year = int(re.search(r"\d{4}", cve_name).group())
-        if current_year - cve_year > 5:
-            log(f"Skipping CVE {cve_name} because it is older than 5 years.", 2)
-            return  # Skip adding if CVE is older than 5 years
 
-        port_desc = port_descriptions.get(tcp_port, {"name": "", "description": ""})
+def service(port, registry):
+    """(name, description) of a port; ("", "") when nobody names it.
 
-        # Use the port_lookup dictionary for faster lookups
-        port_entry = port_lookup.get(tcp_port)
-        if not port_entry:
-            log(f"Adding port {tcp_port} to the database.", 2)
-            port_entry = {
-                "port": tcp_port,
-                "name": port_desc["name"],
-                "description": port_desc["description"],
-                "vulnerabilities": []
-            }
-            # Append in the database
-            existing_data["vulnerabilities"].append(port_entry)
-            # Add to the lookup dictionary
-            port_lookup[tcp_port] = port_entry
+    The first registered name that has a description, and the name itself where
+    no row has one: a client takes an empty description for a port without a
+    service.
+    """
+    if port not in registry:
+        return UNREGISTERED.get(port, ("", ""))
+    names = registry[port]
+    name, description = next(
+        (row for row in names if row[0] == IN_USE.get(port)),
+        next((row for row in names if row[1]), names[0]))
+    return name, (description or name).replace('"', "'")
 
-        if not any(cve["name"] == cve_name for cve in port_entry["vulnerabilities"]):
-            log(f"Adding CVE {cve_name} to port {tcp_port}.", 2)
-            port_entry["vulnerabilities"].append({
-                "name": cve_name,
-                "description": cve_description
-            })
-        else:
-            log(f"Skipping CVE {cve_name} for port {tcp_port} because it already exists.", 1)
 
-def log(message, level=1):
-    if verbosity_level >= level:
-        print(message)
+def protocol(port, description):
+    if port in WEB:
+        return WEB[port]
+    for web in ("http", "https"):
+        if re.search(rf"\b{web}\b", description, re.I):
+            return web
+    return "tcp"
 
-async def main(existing_data):
-    nmap_services_url = "https://svn.nmap.org/nmap/nmap-services"
-    port_descriptions = await load_port_descriptions(nmap_services_url)
-    
-    # Build a *targeted* list of ports instead of brute-forcing all 65 536 values.
-    # 1.  All ports that appear in the nmap-services file (already filtered to TCP & !unknown).
-    # 2.  All ports that already exist in the current database (to keep them fresh even if
-    #     they are no longer in the nmap-services list for some reason).
 
-    ports_to_check = sorted({
-        *[int(p) for p in port_descriptions.keys()],
-        *[int(item["port"]) for item in existing_data["vulnerabilities"]]
-    })
+def tcp_ports(description):
+    """Yield (port, start, end) of each port the text writes as a TCP port."""
+    def is_tcp(*tags):
+        """The nearest tag that names a transport decides."""
+        for tag in tags:
+            if tag and re.search(TRANSPORT, tag, re.I):
+                return "tcp" in tag.lower()
+        return False
+    for match in PORTS.finditer(description):
+        for item in LISTED.finditer(match.group("list")):
+            last = item.end() == len(match.group("list"))
+            if is_tcp(item.group("after"), item.group("before"),
+                      match.group("after") if last else None,
+                      match.group("between"), match.group("before")):
+                yield int(item.group("port")), match.start(), match.end()
+    for match in SHORT.finditer(description):
+        if is_tcp(match.group("before"), match.group("after")):
+            yield int(match.group("port") or match.group("port2")), match.start(), match.end()
+    for match in WEB_PORTS.finditer(description):
+        for port in re.findall(r"\d+", match.group("list") or match.group("list2")):
+            if int(port) in WEB_SERVERS:
+                yield int(port), match.start(), match.end()
 
-    log(f"Will query {len(ports_to_check)} distinct ports instead of the full 65 536.", 1)
 
-    semaphore = asyncio.Semaphore(20)
-    
-    # Use TCP connection pooling for better performance
-    conn = aiohttp.TCPConnector(limit=100, limit_per_host=20)
-    
-    data_semaphore = asyncio.Semaphore(1)  # Control concurrency for data access
-    
-    # Create a lookup dictionary for faster port entry access
-    port_lookup = {item["port"]: item for item in existing_data["vulnerabilities"]}
-    
-    # Use a high-performance ClientSession with optimized settings
-    timeout = aiohttp.ClientTimeout(total=60, connect=10, sock_connect=10, sock_read=30)
-    
-    async with aiohttp.ClientSession(connector=conn, timeout=timeout) as session:
-        # Group tasks in chunks to prevent overwhelming the event loop
-        chunk_size = 1000
-        all_tasks = []
-        
-        for i in range(0, len(ports_to_check), chunk_size):
-            chunk = ports_to_check[i : i + chunk_size]
+def sentence(text, start, end):
+    """The sentence of `text` that holds the characters from start to end."""
+    first = 0
+    for cut in SENTENCE.finditer(text):
+        if cut.start() >= end:
+            return text[first:cut.start()]
+        if cut.end() <= start:
+            first = cut.end()
+    return text[first:]
 
-            chunk_tasks = [
-                fetch_and_update_cve_data(
-                    semaphore,
-                    data_semaphore,
-                    session,
-                    port,
-                    port_descriptions,
-                    existing_data,
-                    port_lookup,
-                )
-                for port in chunk
-            ]
 
-            # Process each chunk of tasks concurrently
-            await asyncio.gather(*chunk_tasks)
+def says(word):
+    """A pattern for a registered name as a text may write it: "ms-wbt-server", "MS WBT Server"."""
+    letters = re.findall(r"[a-z0-9]", word.lower())
+    return r"[\W_]?".join(letters) if len(letters) > 1 else None
 
-            log(f"Completed ports {chunk[0]}-{chunk[-1]}", 1)
+
+def names_service(port, registry, description):
+    """Whether the text names the service registered for the port."""
+    words = [says(name) for name, _ in registry[port]] + [SPOKEN.get(port)]
+    return any(re.search(rf"(?<![a-z0-9])(?:{word})(?![a-z0-9])", description, re.I)
+               for word in words if word)
+
+
+def ports_of(description, vendors, registry):
+    """The ports a record is listed under (the rule at the head of this file)."""
+    # The kernel's records quote commands and traces, not services.
+    if set(vendors) == {"Linux"}:
+        return set()
+    found = set()
+    for port, start, end in tcp_ports(description):
+        if port in found or not 0 < port < DYNAMIC:
+            continue
+        said = sentence(description, start, end)
+        if NOT_REACHED.search(said):
+            continue
+        if names_service(port, registry, description) if port in registry else REACHED.search(said):
+            found.add(port)
+    return found
+
+
+def build(registry, records, profile_ports=()):
+    """The database's port entries.
+
+    `registry` is read_registry's; `records` yields (CVE name, description,
+    declared vendors); `profile_ports` are the ports the device profiles read,
+    which a scan has to probe.
+    """
+    descriptions = {}
+    listed = {}                       # port -> CVE names
+    for cve, description, vendors in records:
+        for port in ports_of(description, vendors, registry):
+            descriptions[cve] = description
+            listed.setdefault(port, []).append(cve)
+    entries = []
+    for port in sorted(set(registry) | set(UNREGISTERED) | set(listed) | set(profile_ports)):
+        if port == 0:
+            continue
+        name, text = service(port, registry)
+        cves = sorted(listed.get(port, ()), key=vulns_db.cve_order)
+        if port not in WEB_SERVERS:
+            cves = cves[-LISTED_ELSEWHERE:]
+        entries.append({
+            "port": port,
+            "name": name,
+            "description": text,
+            "protocol": protocol(port, text),
+            "count": len(cves),
+            "vulnerabilities": [vulns_db.row(cve, descriptions[cve]) for cve in cves],
+        })
+    return entries
+
+
+def profile_ports(profiles):
+    """The ports the device profiles look for."""
+    found = set()
+    pending = [profiles]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            found.update(value.get("open_ports") or ())
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+    return found
+
+
+def check(entries, present, accept_large_change):
+    """Refuse a result a client would read wrongly, or one that lost most of the present one."""
+    was = present.get("vulnerabilities", [])
+    vulns_db.check_size("ports", len(entries), len(was), accept_large_change)
+    vulns_db.check_size("rows", sum(entry["count"] for entry in entries),
+                        sum(len(entry["vulnerabilities"]) for entry in was), accept_large_change)
+    counts = {entry["port"]: entry["count"] for entry in entries}
+    if counts.get(80, 0) < HIGH:
+        raise BuildError("port 80 lists {} records: an open web server no longer makes a device "
+                         "High".format(counts.get(80, 0)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--database", default=DATABASE)
+    parser.add_argument("--profiles", default=PROFILES)
+    parser.add_argument("--registry", default=REGISTRY_URL,
+                        help="IANA's service-names-port-numbers.csv: an address or a file")
+    parser.add_argument("--cve-archive", help="cves.zip of a CVE List release, already downloaded")
+    parser.add_argument("--accept-large-change", action="store_true")
+    args = parser.parse_args()
+
+    present = vulns_db.read(args.database)
+    today = datetime.now()
+    try:
+        with open(args.profiles) as profiles:
+            wanted = profile_ports(json.load(profiles))
+        registry = load_registry(args.registry)
+        print("Loaded the names of {} ports.".format(len(registry)))
+        with tempfile.TemporaryDirectory() as scratch:
+            archive = args.cve_archive or cve_list.download(scratch)
+            entries = build(registry, cve_list.records(
+                archive, today.year - entry_year_limit, today.year + 1), wanted)
+        check(entries, present, args.accept_large_change)
+    except (BuildError, cve_list.CveListError) as error:
+        sys.exit("Port vulnerabilities not rebuilt: {}".format(error))
+    print("{} ports, {} of them with records, {} rows.".format(
+        len(entries), sum(1 for entry in entries if entry["count"]),
+        sum(entry["count"] for entry in entries)))
+    vulns_db.write(entries, present, args.database, today)
+    print("Database update completed.")
 
 
 if __name__ == "__main__":
-    existing_data_file = "./lanscan-port-vulns-db.json"
-    try:
-        with open(existing_data_file, "r") as file:
-            existing_data = json.load(file)
-            # Store the original signature
-            original_signature = existing_data.get("signature", "")
-    except FileNotFoundError:
-        log("No existing database found. Creating a new one.", 1)
-        existing_data = {"date": datetime.now().strftime("%Y-%m-%d"), "vulnerabilities": []}
-        original_signature = ""
-
-    asyncio.run(main(existing_data))
-
-    # Add a counter for the number of vulnerabilities for each port
-    for port in existing_data["vulnerabilities"]:
-        port["count"] = len(port["vulnerabilities"])
-
-    # Check if the description contains HTTP or HTTPS and set the protocol accordingly
-    for port in existing_data["vulnerabilities"]:
-        if re.search(r"\bhttp\b", port["description"], re.IGNORECASE):
-            port["protocol"] = "http"
-        elif re.search(r"\bhttps\b", port["description"], re.IGNORECASE):
-            port["protocol"] = "https"
-        else:
-            port["protocol"] = "tcp"
-
-    # Sort the vulnerabilities by port number
-    existing_data["vulnerabilities"].sort(key=lambda x: int(x['port']))
-
-    # First, compute a signature that EXCLUDES the current 'signature' field.
-    tmp_copy = existing_data.copy()
-    tmp_copy["signature"] = ""
-    comparison_hash = hashlib.sha256(json.dumps(tmp_copy, sort_keys=True).encode('utf-8')).hexdigest()
-
-    # If anything except the date/signature changed, bump the date.
-    if not original_signature or original_signature != comparison_hash:
-        log("Content changed - updating date.", 1)
-        now = datetime.now()
-        day = now.day
-        suffix = get_ordinal_suffix(day)
-        existing_data["date"] = now.strftime(f"%B {day}{suffix} %Y")
-    else:
-        log("Content unchanged - keeping original date.", 1)
-
-    # Now compute the FINAL signature that includes the (potentially updated) date.
-    final_copy = existing_data.copy()
-    final_copy["signature"] = ""
-    existing_data["signature"] = hashlib.sha256(json.dumps(final_copy, sort_keys=True).encode('utf-8')).hexdigest()
-
-    with open(existing_data_file, 'w') as file:
-        json.dump(existing_data, file, indent=4, sort_keys=True)
-        
-    # Save signature to separate .sig file
-    sig_file = existing_data_file.removesuffix(".json") + ".sig"
-    with open(sig_file, 'w') as file:
-        file.write(existing_data["signature"])
-
-    log("Database update completed.", 1)
+    main()

@@ -46,20 +46,31 @@ EDAMAME Security relies on several specialized databases that power its detectio
 
 ### Port Vulnerability Database
 
-The `lanscan-port-vulns-db.json` database catalogs vulnerabilities associated with TCP ports. This database is automatically generated and updated using the `build-port-vulns-db.py` script which:
+`lanscan-port-vulns-db.json` lists the TCP ports a client looks at. A client reads it for the ports a LAN scan probes and how it probes each (`protocol`), for the name of a session's service (`name`), for the text shown beside an open port (`description`), and for the CVE records of that port. One port with eight records, or three ports with one each, make a device's criticality High.
 
-1. Retrieves port service descriptions from Nmap's service database
-2. Queries the MITRE CVE database for vulnerabilities associated with each port
-3. Filters vulnerabilities to include only those from the past 5 years
-4. Verifies that vulnerability descriptions explicitly mention the port
-5. Adds metadata including service names, descriptions, and protocol information
-6. Generates a cryptographic signature for database integrity verification
+`src/cve/build-port-vulns-db.py` builds it from two sources:
 
-The database is updated **monthly** via a scheduled GitHub Actions workflow (`.github/workflows/update_vulns_db.yml`).
+1. **The names**: IANA's [Service Name and Transport Protocol Port Number Registry](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml), its CSV, which IANA makes available under [CC0 1.0](https://www.iana.org/help/licensing-terms) (terms read on 2026-12-28). A port has the name registered for TCP; where there is none, the one registered without a transport, then the one registered for UDP. `UNREGISTERED` in the script names 18 ports in wide use that IANA does not list, each from its own product's documentation, and every port a device profile reads is listed.
+2. **The CVE List**: the CVE Program's bulk download (`src/cve/cve_list.py`), from which it keeps the published records of the last three years.
 
-Its builder still asks `cve.mitre.org`'s keyword search, which was retired: every lookup comes back empty and the run changes nothing, so the database is that of April 2026 until the builder reads the CVE List (`src/cve/cve_list.py`) as the vendor builder does.
+A record has no field for a port, so the port is read in its description, and a record is listed under a port only when:
 
-The port vulnerability database enables EDAMAME Security to identify potentially vulnerable services running on endpoints within a network scan.
+1. the description writes it as a TCP port ("TCP port 445", "port 445/tcp", "445 (TCP)"); for 80 and 443 the web service beside the port says as much ("HTTP service (port 80)");
+2. its sentence is about a service that others reach on that port: not on the loopback address, not a source or client port, not a connection the product makes, not a malicious server;
+3. the record is about the service the port is registered for, because a client shows it under that name: the description names it, by its registered name or a usual one (`SPOKEN`). For a port nobody registered, the sentence says that a service is reached on it;
+4. on a port other than 80 and 443, it is one of the seven newest: only an open web server makes a device High by itself.
+
+The rule chooses precision over coverage. A record that names a port without "TCP" (but for the web), that names no port at all, or that is about a product on a port registered for something else is in no list.
+
+| | April 2026 | December 28th 2026 |
+|---|---|---|
+| ports | 5,099 | 6,368 |
+| ports with records | 77 | 46 (17 of the 77, and 29 others) |
+| records, one row per port | 154 | 212 |
+
+All links but the web's were read one by one, and the web's by their form. The build stops, and changes nothing, when the registry or the CVE archive is not complete, when the result lists less than half the ports or records of the database it replaces, or when port 80 lists fewer than eight records.
+
+The database is rebuilt **monthly** by `.github/workflows/update_vulns_db.yml`. Tests: `python3 src/cve/test_build_port_vulns.py`.
 
 ### Vendor Vulnerability Database
 
@@ -88,7 +99,7 @@ The database is rebuilt **monthly** by `.github/workflows/update_vulns_db.yml`. 
 
 ### CVE data
 
-`lanscan-vendor-vulns-db.json` and `lanscan-port-vulns-db.json` hold the names and descriptions of records of the CVE List, under its terms of use (https://www.cve.org/Legal/TermsOfUse):
+`lanscan-vendor-vulns-db.json` and `lanscan-port-vulns-db.json` hold the names and descriptions of records of the CVE List, under its terms of use (https://www.cve.org/Legal/TermsOfUse), which both files carry under the key `notice`:
 
 > Copyright © 1999-2026, The MITRE Corporation. CVE is a trademark and the CVE logo is a registered trademark of The MITRE Corporation.
 >
