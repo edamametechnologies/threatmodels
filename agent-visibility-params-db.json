@@ -174,6 +174,116 @@
       "owasp_refs": "OWASP-ASI03,OWASP-ASI05,OWASP-LLM06"
     }
   ],
+  "agent_embedded_hosts": {
+    "cline": [
+      {
+        "folders": [
+          "~/.vscode/extensions/saoudrizwan.claude-dev-*"
+        ],
+        "names": [
+          "code"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "~/.vscode-insiders/extensions/saoudrizwan.claude-dev-*"
+        ],
+        "names": [
+          "code - insiders",
+          "code-insiders"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "~/.vscode-oss/extensions/saoudrizwan.claude-dev-*"
+        ],
+        "names": [
+          "codium",
+          "vscodium"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "~/.vscodium-insiders/extensions/saoudrizwan.claude-dev-*"
+        ],
+        "names": [
+          "codium-insiders",
+          "vscodium - insiders"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "~/.cursor/extensions/saoudrizwan.claude-dev-*"
+        ],
+        "names": [
+          "cursor"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "~/.windsurf/extensions/saoudrizwan.claude-dev-*"
+        ],
+        "names": [
+          "windsurf"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "~/.devin/extensions/saoudrizwan.claude-dev-*",
+          "~/.windsurf/extensions/saoudrizwan.claude-dev-*"
+        ],
+        "names": [
+          "devin-desktop"
+        ],
+        "platforms": [
+          "linux"
+        ]
+      },
+      {
+        "folders": [
+          "~/.devin/extensions/saoudrizwan.claude-dev-*",
+          "~/.windsurf/extensions/saoudrizwan.claude-dev-*"
+        ],
+        "names": [
+          "devin"
+        ],
+        "platforms": [
+          "macos",
+          "windows"
+        ]
+      }
+    ]
+  },
   "agent_harnesses": {
     "catalog": [
       {
@@ -478,6 +588,26 @@
         "with_store": false
       },
       {
+        "agent_type": "cline",
+        "needle": "/usr/bin/cline-app",
+        "with_store": false
+      },
+      {
+        "agent_type": "cline",
+        "needle": "/usr/bin/cline-cli",
+        "with_store": false
+      },
+      {
+        "agent_type": "cline",
+        "needle": "/cline.app/contents/macos/",
+        "with_store": false
+      },
+      {
+        "agent_type": "cline",
+        "needle": "\\appdata\\local\\cline\\cline-",
+        "with_store": false
+      },
+      {
         "agent_type": "pi",
         "needle": "pi-coding-agent",
         "with_store": false
@@ -570,7 +700,13 @@
         "*/node_modules/cline/*",
         "*/node_modules/@cline/*",
         "*\\cline.exe",
-        "*\\cline.cmd"
+        "*\\cline.cmd",
+        "*/usr/bin/cline-app",
+        "*/usr/bin/cline-cli",
+        "*/Cline.app/Contents/MacOS/cline-app",
+        "*/Cline.app/Contents/MacOS/cline-cli",
+        "*\\AppData\\Local\\Cline\\cline-app.exe",
+        "*\\AppData\\Local\\Cline\\cline-cli.exe"
       ],
       "pi": [
         "*/node_modules/@earendil-works/pi-coding-agent/*",
@@ -587,7 +723,13 @@
         "*/node",
         "*\\cline.exe",
         "*\\cline.cmd",
-        "*\\node.exe"
+        "*\\node.exe",
+        "*/usr/bin/cline-app",
+        "*/usr/bin/cline-cli",
+        "*/Cline.app/Contents/MacOS/cline-app",
+        "*/Cline.app/Contents/MacOS/cline-cli",
+        "*\\AppData\\Local\\Cline\\cline-app.exe",
+        "*\\AppData\\Local\\Cline\\cline-cli.exe"
       ],
       "pi": [
         "*/node_modules/@earendil-works/pi-coding-agent/*",
@@ -602,6 +744,7 @@
       "node"
     ]
   },
+  "agent_install_markers": {},
   "agent_llm_traffic": {
     "claude_code": {
       "llm_hosts": [
@@ -824,6 +967,778 @@
     "modelId",
     "model_id"
   ],
+  "agent_quarantine_command_folders": {
+    "linux": [
+      "~/.local/bin",
+      "~/bin",
+      "/usr/local/bin",
+      "/usr/bin",
+      "/home/linuxbrew/.linuxbrew/bin",
+      "~/.npm-global/bin",
+      "~/.nvm/versions/node/*/bin",
+      "~/.local/share/fnm/node-versions/*/installation/bin",
+      "~/.local/share/mise/installs/node/*/bin",
+      "~/.asdf/installs/nodejs/*/bin",
+      "~/.volta/bin",
+      "~/.bun/bin",
+      "~/.yarn/bin",
+      "~/.local/share/pnpm"
+    ],
+    "macos": [
+      "~/.local/bin",
+      "~/bin",
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      "~/.npm-global/bin",
+      "~/.nvm/versions/node/*/bin",
+      "~/.local/share/fnm/node-versions/*/installation/bin",
+      "~/Library/Application Support/fnm/node-versions/*/installation/bin",
+      "~/.local/share/mise/installs/node/*/bin",
+      "~/.asdf/installs/nodejs/*/bin",
+      "~/.volta/bin",
+      "~/.bun/bin",
+      "~/.yarn/bin",
+      "~/Library/pnpm"
+    ],
+    "windows": [
+      "~/.local/bin",
+      "~/AppData/Roaming/npm",
+      "~/AppData/Local/Microsoft/WinGet/Links",
+      "~/.bun/bin",
+      "~/AppData/Local/pnpm"
+    ]
+  },
+  "agent_quarantine_plans": {
+    "claude_code": {
+      "entries": [
+        {
+          "commands": [
+            "claude"
+          ],
+          "needles": [
+            "/.local/share/claude/versions/",
+            "/node_modules/@anthropic-ai/claude-code/",
+            "/extensions/anthropic.claude-code-",
+            "/caskroom/claude-code/",
+            "/caskroom/claude-code@latest/",
+            "/.local/share/claude/claudecode.app/contents/macos/",
+            "/node_modules/@anthropic-ai/claude-code-darwin-"
+          ],
+          "paths": [
+            "~/.local/share/claude/versions/*",
+            "~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude",
+            "~/.cursor/extensions/anthropic.claude-code-*/resources/native-binary/claude",
+            "~/.local/share/claude/ClaudeCode.app/Contents/MacOS/claude",
+            "~/.bun/install/global/node_modules/@anthropic-ai/claude-code-darwin-*/claude",
+            "~/.bun/install/global/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+          ],
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "commands": [
+            "claude"
+          ],
+          "needles": [
+            "/.local/share/claude/versions/",
+            "/node_modules/@anthropic-ai/claude-code/",
+            "/extensions/anthropic.claude-code-",
+            "/caskroom/claude-code/",
+            "/caskroom/claude-code@latest/",
+            "/usr/bin/claude",
+            "/node_modules/@anthropic-ai/claude-code-linux-",
+            "/.bun/install/cache/@anthropic-ai/claude-code"
+          ],
+          "paths": [
+            "~/.local/share/claude/versions/*",
+            "~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude",
+            "~/.cursor/extensions/anthropic.claude-code-*/resources/native-binary/claude",
+            "~/.bun/install/global/node_modules/@anthropic-ai/claude-code-linux-*/claude",
+            "~/.bun/install/global/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+            "~/.bun/install/cache/@anthropic-ai/claude-code-linux-*/claude",
+            "~/.bun/install/cache/@anthropic-ai/claude-code@*/bin/claude.exe"
+          ],
+          "platforms": [
+            "linux"
+          ]
+        },
+        {
+          "commands": [
+            "claude"
+          ],
+          "needles": [
+            "/.local/bin/claude.exe",
+            "/.local/share/claude/versions/",
+            "/node_modules/@anthropic-ai/claude-code/",
+            "/extensions/anthropic.claude-code-",
+            "/winget/packages/anthropic.claudecode_",
+            "/node_modules/@anthropic-ai/claude-code-win32-",
+            "/.bun/install/cache/@anthropic-ai/claude-code"
+          ],
+          "paths": [
+            "~/.local/share/claude/versions/*",
+            "~/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+            "~/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/claude-code-win32-*/claude.exe",
+            "~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude.exe",
+            "~/.cursor/extensions/anthropic.claude-code-*/resources/native-binary/claude.exe",
+            "~/.bun/install/global/node_modules/@anthropic-ai/claude-code-win32-*/claude.exe",
+            "~/.bun/install/global/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+            "~/.bun/install/cache/@anthropic-ai/claude-code-win32-*/claude.exe",
+            "~/.bun/install/cache/@anthropic-ai/claude-code@*/bin/claude.exe",
+            "C:/Program Files/WinGet/Packages/Anthropic.ClaudeCode_*/claude.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Sources: the vendor's setup page (code.claude.com/docs/en/setup) for the launcher and the versions folder; the files of its Linux package claude-code 2.1.352 for /usr/bin/claude; its npm package 2.1.358, whose program is a second name (a hard link) of the platform package's; the Homebrew cask; one installed macOS release, whose current version has a second name in ClaudeCode.app; one installed editor extension.",
+        "Measured on machines: the vendor's installer, npm, bun and the editor extension on Linux, macOS and Windows; npm with nvm and Homebrew on Linux and macOS; the Debian package; WinGet for one user. While locked none of them started; the program an update brought was locked at the next look; each started again after the release, with the permissions it had. Homebrew had one version: its update was not measured.",
+        "Windows: the vendor's installer keeps the launcher and the version as two separate files; npm one file with two names, in the package and in its platform package.",
+        "The Alpine and Fedora packages: the path is taken to be the one of the Debian package.",
+        "The copy the desktop application keeps for itself: it is that application's plan.",
+        "Installed by bun: a file has a second name in bun's cache on Linux, and both are listed where bun keeps them (~/.bun), as read on a machine. On Windows the launcher bun puts in its folder of programs is refused, and what it starts is locked. On macOS bun copies its files, and only the installed ones are listed. Not measured: what bun makes of a locked file where it copies it for a project, and another BUN_INSTALL.",
+        "Installed by pnpm: it is not locked. Its program has a name in the store of pnpm that is a checksum, and its command is a script whose path says nothing that another command of that name would not. The stop ends it at each start.",
+        "WinGet for every user of the computer (--scope machine): the folder is the one WinGet documents. Not measured."
+      ],
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "claude_desktop": {
+      "entries": [
+        {
+          "commands": [],
+          "needles": [
+            "/applications/claude.app/contents/macos/"
+          ],
+          "paths": [
+            "/Applications/Claude.app/Contents/MacOS/Claude",
+            "~/Applications/Claude.app/Contents/MacOS/Claude"
+          ],
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/usr/lib/claude-desktop/"
+          ],
+          "paths": [
+            "/usr/lib/claude-desktop/claude-desktop"
+          ],
+          "platforms": [
+            "linux"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/anthropicclaude/app-",
+            "/windowsapps/claude_"
+          ],
+          "paths": [
+            "~/AppData/Local/AnthropicClaude/app-*/claude.exe",
+            "C:/Program Files/WindowsApps/Claude_*/claude.exe",
+            "C:/Program Files/WindowsApps/Claude_*/*/claude.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Sources: one installed macOS release; the files of the vendor's Linux package claude-desktop 20.10192.1.",
+        "macOS: the application did not start while locked, started again after the release, and was locked again at the next look when its updater had replaced it.",
+        "Windows: the installation for one user and the vendor's package were locked on a machine by the system account: neither started, both started again after the release, and the access list of each file was then what it had been. Two versions of the package side by side were both locked, and the package was also removed while it was locked. An update of the package goes the way it goes without the lock, and the new version is locked at the next look. In one removal out of four Windows left the program of the removed version behind; the release worked on it, and the package was installed again and started.",
+        "The terminal launcher (ccd) that some builds of the Linux package add.",
+        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release."
+      ],
+      "validated_platforms": [
+        "macos",
+        "windows"
+      ]
+    },
+    "cline": {
+      "entries": [
+        {
+          "commands": [
+            "cline"
+          ],
+          "needles": [
+            "/node_modules/cline/"
+          ],
+          "paths": [
+            "~/.npm-global/lib/node_modules/cline/bin/.cline",
+            "~/.npm-global/lib/node_modules/cline/node_modules/@cline/cli-*/bin/cline",
+            "~/.nvm/versions/node/*/lib/node_modules/cline/bin/.cline",
+            "~/.nvm/versions/node/*/lib/node_modules/cline/node_modules/@cline/cli-*/bin/cline",
+            "/usr/local/lib/node_modules/cline/bin/.cline",
+            "/usr/local/lib/node_modules/cline/node_modules/@cline/cli-*/bin/cline",
+            "/usr/lib/node_modules/cline/bin/.cline",
+            "/usr/lib/node_modules/cline/node_modules/@cline/cli-*/bin/cline",
+            "/opt/homebrew/lib/node_modules/cline/bin/.cline",
+            "/opt/homebrew/lib/node_modules/cline/node_modules/@cline/cli-*/bin/cline"
+          ],
+          "platforms": [
+            "linux",
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/node_modules/cline/",
+            "/node_modules/@cline/cli-windows-"
+          ],
+          "paths": [
+            "~/AppData/Roaming/npm/node_modules/cline/node_modules/@cline/cli-windows-*/bin/cline.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/appdata/local/cline/"
+          ],
+          "paths": [
+            "~/AppData/Local/Cline/cline-app.exe",
+            "~/AppData/Local/Cline/cline-cli.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/cline.app/contents/macos/"
+          ],
+          "paths": [
+            "/Applications/Cline.app/Contents/MacOS/cline-app",
+            "/Applications/Cline.app/Contents/MacOS/cline-cli",
+            "~/Applications/Cline.app/Contents/MacOS/cline-app",
+            "~/Applications/Cline.app/Contents/MacOS/cline-cli"
+          ],
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/usr/bin/cline-app",
+            "/usr/bin/cline-cli"
+          ],
+          "paths": [
+            "/usr/bin/cline-app",
+            "/usr/bin/cline-cli"
+          ],
+          "platforms": [
+            "linux"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Source: the vendor's npm package cline 3.0.77: the command is a script of the package, and its native program (bin/.cline) a second name (a hard link) of the platform package's. Both names are listed where npm keeps the packages of every project by default: a file is locked only when every name of it is known, and the package holds too many files for them to be searched for. With another npm folder the command is locked and the native program is not.",
+        "Measured on machines with Linux, macOS and Windows: the npm package and the desktop application. While locked neither started, and both started again after the release. Not measured: an update while they are locked.",
+        "Windows: the command is a script of npm, which is not locked; the native program it starts is, as read on a machine: in the platform package inside the package.",
+        "The editor extension runs in the editor's shared extension process: it has no program of its own to lock.",
+        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked.",
+        "The vendor's desktop application: its two programs were locked on a machine by the system account on Windows, on macOS (Cline.app) and on Linux (cline-app and cline-cli, which the Debian package puts in /usr/bin). It did not start, it started again after the release, and the permissions of each file were then what they had been. Not measured: the RPM package, whose path is taken to be the Debian one's, and an installation in another folder."
+      ],
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "codex": {
+      "entries": [
+        {
+          "commands": [
+            "codex"
+          ],
+          "needles": [
+            "/.codex/packages/",
+            "/node_modules/@openai/codex/",
+            "/caskroom/codex/",
+            "/extensions/openai.chatgpt-"
+          ],
+          "paths": [
+            "~/.codex/packages/*/releases/*/bin/codex",
+            "~/.vscode/extensions/openai.chatgpt-*/bin/*/codex",
+            "~/.cursor/extensions/openai.chatgpt-*/bin/*/codex"
+          ],
+          "platforms": [
+            "linux",
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/chatgpt.app/contents/resources/codex-cli/"
+          ],
+          "paths": [
+            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+            "~/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
+          ],
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "commands": [
+            "codex"
+          ],
+          "needles": [
+            "/.codex/packages/",
+            "/node_modules/@openai/codex/",
+            "/winget/packages/openai.codex_",
+            "/node_modules/@openai/codex-win32-",
+            "/.bun/install/cache/@openai/codex@",
+            "/extensions/openai.chatgpt-",
+            "/appdata/local/openai/codex/bin/",
+            "/windowsapps/openai.codex_"
+          ],
+          "paths": [
+            "~/.codex/packages/*/releases/*/bin/codex.exe",
+            "~/.codex/packages/*/releases/*/codex.exe",
+            "~/AppData/Roaming/npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-*/vendor/*/bin/codex.exe",
+            "~/AppData/Local/Microsoft/WinGet/Packages/OpenAI.Codex_*/codex-x86_64-pc-windows-msvc.exe",
+            "~/AppData/Local/Microsoft/WinGet/Packages/OpenAI.Codex_*/codex-aarch64-pc-windows-msvc.exe",
+            "~/.bun/install/global/node_modules/@openai/codex-win32-*/vendor/*/bin/codex.exe",
+            "~/.bun/install/cache/@openai/codex@*/vendor/*/bin/codex.exe",
+            "~/.vscode/extensions/openai.chatgpt-*/bin/*/codex.exe",
+            "~/.cursor/extensions/openai.chatgpt-*/bin/*/codex.exe",
+            "C:/Program Files/WinGet/Packages/OpenAI.Codex_*/codex-x86_64-pc-windows-msvc.exe",
+            "C:/Program Files/WinGet/Packages/OpenAI.Codex_*/codex-aarch64-pc-windows-msvc.exe",
+            "~/AppData/Local/OpenAI/Codex/bin/*/codex.exe",
+            "C:/Program Files/WindowsApps/OpenAI.Codex_*/app/resources/codex.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/node_modules/@openai/codex-linux-",
+            "/.bun/install/cache/@openai/codex@"
+          ],
+          "paths": [
+            "~/.npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-*/vendor/*/bin/codex",
+            "/usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-*/vendor/*/bin/codex",
+            "/usr/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-*/vendor/*/bin/codex",
+            "~/.bun/install/global/node_modules/@openai/codex-linux-*/vendor/*/bin/codex",
+            "~/.bun/install/global/node_modules/@openai/codex/bin/codex.js",
+            "~/.bun/install/cache/@openai/codex@*/bin/codex.js",
+            "~/.bun/install/cache/@openai/codex@*/vendor/*/bin/codex"
+          ],
+          "platforms": [
+            "linux"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/node_modules/@openai/codex-darwin-"
+          ],
+          "paths": [
+            "~/.npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-*/vendor/*/bin/codex",
+            "/usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-*/vendor/*/bin/codex",
+            "/opt/homebrew/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-*/vendor/*/bin/codex",
+            "~/.bun/install/global/node_modules/@openai/codex-darwin-*/vendor/*/bin/codex"
+          ],
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/usr/lib/chatgpt/resources/"
+          ],
+          "paths": [
+            "/usr/lib/chatgpt/resources/codex"
+          ],
+          "platforms": [
+            "linux"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Sources: the vendor's installer (chatgpt.com/codex/install.sh) for the standalone releases; its npm package 0.180.0, whose command is a script that starts the platform package's program; the Homebrew cask; one installed macOS desktop application, which carries the command-line program.",
+        "Measured on machines: the vendor's installer, npm, bun and the editor extension on Linux, macOS and Windows; npm with nvm and Homebrew on Linux and macOS; WinGet for one user; the copy inside the ChatGPT desktop application on Linux and Windows. While locked none of them started; the program an update brought was locked at the next look; each started again after the release, with the permissions it had. Not measured: an update of the Homebrew cask, of the editor extension and of the ChatGPT application.",
+        "Windows: the npm command itself is a script and is not locked; the program it starts is.",
+        "On macOS and Linux, the npm package's native program is listed where npm keeps the packages of every project by default; elsewhere (nvm, another npm folder) it is locked once it was seen running.",
+        "An installation with another CODEX_HOME.",
+        "The copy inside the editor extension: measured in VS Code; the place in Cursor is taken to be the same.",
+        "The copy inside the ChatGPT desktop application: read on a machine on Linux and Windows, where the application runs the one of its package or puts one under the home. Not measured: the one of the macOS application, and what the application makes of a program it cannot start. The application itself is not the agent and stays open.",
+        "The program of the vendor's GitHub release, which the user unpacks, names and puts anywhere: only its name says what it is, so it is not locked. The stop ends it at each start.",
+        "The older desktop application (Codex.app).",
+        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release.",
+        "Installed by bun: a file has a second name in bun's cache on Linux, and both are listed where bun keeps them (~/.bun), as read on a machine. On Windows the launcher bun puts in its folder of programs is refused, and what it starts is locked. On macOS bun copies its files, and only the installed ones are listed. Not measured: what bun makes of a locked file where it copies it for a project, and another BUN_INSTALL.",
+        "Installed by pnpm: it is not locked. Its program has a name in the store of pnpm that is a checksum, and its command is a script whose path says nothing that another command of that name would not. The stop ends it at each start.",
+        "WinGet for every user of the computer (--scope machine): the folder is the one WinGet documents. Not measured."
+      ],
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "cursor": {
+      "entries": [
+        {
+          "commands": [],
+          "needles": [
+            "/cursor.app/contents/macos/",
+            "/grok build.app/contents/macos/"
+          ],
+          "paths": [
+            "/Applications/Cursor.app/Contents/MacOS/Cursor",
+            "~/Applications/Cursor.app/Contents/MacOS/Cursor",
+            "/Applications/Grok Build.app/Contents/MacOS/*",
+            "~/Applications/Grok Build.app/Contents/MacOS/*"
+          ],
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/usr/share/cursor/"
+          ],
+          "paths": [
+            "/usr/share/cursor/cursor",
+            "/usr/share/cursor/bin/cursor",
+            "/usr/share/cursor/bin/grok-build"
+          ],
+          "platforms": [
+            "linux"
+          ]
+        },
+        {
+          "commands": [
+            "cursor-agent"
+          ],
+          "needles": [
+            "/.local/share/cursor-agent/versions/",
+            "/caskroom/cursor-cli/"
+          ],
+          "paths": [
+            "~/.local/share/cursor-agent/versions/*/cursor-agent"
+          ],
+          "platforms": [
+            "linux",
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/appdata/local/programs/cursor/",
+            "/program files/cursor/"
+          ],
+          "paths": [
+            "~/AppData/Local/Programs/cursor/Cursor.exe",
+            "C:/Program Files/cursor/Cursor.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Sources: one installed macOS release and the Homebrew casks (the current download is named Grok Build.app, and its program Cursor); the files of the vendor's Linux package cursor 3.36.19; the vendor's installer of the terminal agent (cursor.com/install).",
+        "Measured on machines: the application on macOS, the Debian package, the Windows installations for one user and for every user, and the terminal agent on Linux and macOS, by the vendor's installer and by Homebrew. While locked none of them started; the program an update brought was locked at the next look; each started again after the release, with the permissions it had. Not measured: an update of the Windows installation for every user, nor one by Homebrew.",
+        "Windows: both installations, for one user and for every user, were read on a machine (3.35 and 3.36).",
+        "The Linux AppImage, which is wherever the user put it: its program runs from a read-only mount, and nothing is locked.",
+        "The Fedora package: the path is taken to be the one of the Debian package.",
+        "The terminal agent: on macOS and Linux its command is locked, the Node.js beside it is not, since a runtime is never locked. On Windows its command is a script for the command interpreter, which is not locked: the stop ends it at each start.",
+        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release."
+      ],
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "hermes": {
+      "entries": [
+        {
+          "commands": [],
+          "needles": [
+            "/.hermes/hermes-agent/"
+          ],
+          "paths": [
+            "~/.hermes/hermes-agent/.hermes/bin/hermes",
+            "~/.hermes/hermes-agent/venv/bin/hermes",
+            "~/.hermes/hermes-agent/hermes"
+          ],
+          "platforms": [
+            "linux",
+            "macos"
+          ]
+        },
+        {
+          "commands": [
+            "hermes"
+          ],
+          "needles": [
+            "/.local/share/hermes/bundles/"
+          ],
+          "paths": [],
+          "platforms": [
+            "linux"
+          ]
+        },
+        {
+          "commands": [
+            "hermes"
+          ],
+          "needles": [
+            "/hermes agent.app/contents/"
+          ],
+          "paths": [
+            "/Applications/Hermes Agent.app/Contents/MacOS/*",
+            "~/Applications/Hermes Agent.app/Contents/MacOS/*"
+          ],
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/appdata/local/hermes/"
+          ],
+          "paths": [
+            "~/AppData/Local/hermes/bin/hermes.exe",
+            "~/AppData/Local/hermes/hermes-agent/apps/desktop/release/win-*unpacked/Hermes.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/windowsapps/nousresearch.hermesbundled_"
+          ],
+          "paths": [
+            "C:/Program Files/WindowsApps/NousResearch.HermesBundled_*/app/Hermes Agent.exe",
+            "C:/Program Files/WindowsApps/NousResearch.HermesBundled_*/app/resources/agent-payload/bin/hermes.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Sources: the vendor's installation page (hermesagent.com/docs) and installer; the launchers its source writes (hermes_cli/_launchers.py); one older installed macOS release, whose launcher starts venv/bin/hermes.",
+        "The launcher ~/.local/bin/hermes of a source installation starts the vendor's Python itself, and its path says nothing that another program of that name would not: it is refused and not locked.",
+        "On Linux and macOS the lock held the background service back: the service manager did not get it started while locked, and it started after the release. On Windows the task the user can add for the login starts the vendor's Python itself, which is never locked: the stop ends it at each start.",
+        "Windows: the command of the vendor's installer and the vendor's package were locked on a machine by the system account: neither started, both started again after the release, and the access list of each file was then what it had been. The package was also removed while it was locked. Not measured: an update of the package while it is locked, and an installation with another HERMES_HOME.",
+        "The desktop application the installer builds in the source folder, on macOS and Linux.",
+        "The files inside the Linux bundle and inside the macOS application.",
+        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release."
+      ],
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "openclaw": {
+      "entries": [
+        {
+          "commands": [
+            "openclaw"
+          ],
+          "needles": [
+            "/node_modules/openclaw/",
+            "/.openclaw/bin/"
+          ],
+          "paths": [
+            "~/.openclaw/bin/openclaw"
+          ],
+          "platforms": [
+            "linux",
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/openclaw.app/contents/macos/"
+          ],
+          "paths": [
+            "/Applications/OpenClaw.app/Contents/MacOS/*",
+            "~/Applications/OpenClaw.app/Contents/MacOS/*"
+          ],
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "commands": [
+            "openclaw-desktop"
+          ],
+          "needles": [
+            "/usr/bin/openclaw-desktop"
+          ],
+          "paths": [],
+          "platforms": [
+            "linux"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/appdata/local/openclawtray/"
+          ],
+          "paths": [
+            "~/AppData/Local/OpenClawTray/OpenClaw.Tray.WinUI.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Sources: the vendor's npm package 2026.12.24 and installers (openclaw.ai/install.sh, install-cli.sh); the files of its Linux package 2026.12.23; the Homebrew cask for the name of the macOS application, whose program was not read.",
+        "The gateway a service manager starts runs the package's script with the script runtime: the lock does not hold it back, the stop does.",
+        "Windows: the place is where the vendor's installer put the application on a machine; it was locked, did not start, was released and started again. The npm package has no program of its own there: it is not locked.",
+        "An installation from the source repository, whose launcher in ~/.local/bin is refused.",
+        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release.",
+        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked."
+      ],
+      "validated_platforms": []
+    },
+    "paseo": {
+      "entries": [
+        {
+          "commands": [
+            "paseo"
+          ],
+          "needles": [
+            "/node_modules/@getpaseo/"
+          ],
+          "paths": [],
+          "platforms": [
+            "linux",
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/paseo.app/contents/"
+          ],
+          "paths": [
+            "/Applications/Paseo.app/Contents/MacOS/Paseo",
+            "~/Applications/Paseo.app/Contents/MacOS/Paseo",
+            "/Applications/Paseo.app/Contents/Resources/bin/paseo",
+            "~/Applications/Paseo.app/Contents/Resources/bin/paseo"
+          ],
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/opt/paseo/"
+          ],
+          "paths": [
+            "/opt/Paseo/Paseo",
+            "/opt/Paseo/Paseo.bin",
+            "/opt/Paseo/resources/bin/paseo"
+          ],
+          "platforms": [
+            "linux"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/appdata/local/programs/paseo/"
+          ],
+          "paths": [
+            "~/AppData/Local/Programs/Paseo/Paseo.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Sources: the files of the vendor's Linux package 0.23.2; the Homebrew cask for the macOS application; the vendor's npm package @getpaseo/cli 0.23.2.",
+        "Measured on machines with Linux and macOS: the application and the npm package with its daemon. While locked neither started, and both started again after the release. Not measured: an update while they are locked.",
+        "The Linux AppImage.",
+        "Windows: the place is where the vendor's installer put the application on a machine; it was locked, did not start, was released and started again. The command is a script of npm, which is not locked.",
+        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release.",
+        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked."
+      ],
+      "validated_platforms": [
+        "linux",
+        "macos"
+      ]
+    },
+    "pi": {
+      "entries": [
+        {
+          "commands": [
+            "pi"
+          ],
+          "needles": [
+            "/.pi/agent/bin/",
+            "/node_modules/@earendil-works/pi-coding-agent/",
+            "/node_modules/@mariozechner/pi-coding-agent/"
+          ],
+          "paths": [
+            "~/.pi/agent/bin/pi",
+            "~/.pi/agent/install/releases/*/node_modules/.bin/pi"
+          ],
+          "platforms": [
+            "linux",
+            "macos"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Sources: the vendor's installer (pi.dev/install.sh) for the managed installation, and its npm package @earendil-works/pi-coding-agent 1.12.0.",
+        "Measured on machines with Linux and macOS: the managed installation and the npm package. While locked neither started, and both started again after the release. Not measured: an update while they are locked.",
+        "Windows has no entry: the npm package has no program of its own there.",
+        "A release unpacked by the user from the vendor's archive is wherever the user put it.",
+        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked."
+      ],
+      "validated_platforms": [
+        "linux",
+        "macos"
+      ]
+    }
+  },
   "agent_recursion_thresholds": {
     "depth_high": 4,
     "fanout_high": 8,
@@ -966,11 +1881,12 @@
       ],
       "to_measure": [
         "Whether the application closes its windows and helper processes when asked to quit, within the grace period.",
-        "The image of the packaged Windows release and of a Linux build.",
+        "The image of a Linux build. On Windows the vendor's package and its installation for one user were seen running and ended at once, and nothing started them again within a minute. The package also brings a service of the system account; agent_stop_services names it, and it is ended with the application.",
         "Whether another program starts it again after a stop, and how soon."
       ],
       "validated_platforms": [
-        "macos"
+        "macos",
+        "windows"
       ]
     },
     "cline": {
@@ -986,7 +1902,6 @@
           "path_needles": [],
           "platforms": [
             "linux",
-            "macos",
             "windows"
           ],
           "script_needles": [],
@@ -1005,18 +1920,85 @@
             "windows"
           ],
           "script_needles": [
-            "node_modules/cline/",
-            "node_modules/@cline/"
+            "node_modules/cline/"
           ],
+          "titles": []
+        },
+        {
+          "names": [
+            "cline-app",
+            "cline-cli"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/usr/bin/cline-app",
+            "/usr/bin/cline-cli"
+          ],
+          "platforms": [
+            "linux"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "cline-app",
+            "cline-cli"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/cline.app/contents/macos/"
+          ],
+          "platforms": [
+            "macos"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "cline-app",
+            "cline-cli"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/appdata/local/cline/"
+          ],
+          "platforms": [
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "cline",
+            ".cline"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/node_modules/cline/",
+            "/node_modules/@cline/cli-darwin-"
+          ],
+          "platforms": [
+            "macos"
+          ],
+          "script_needles": [],
           "titles": []
         }
       ],
       "signers": [],
       "to_measure": [
-        "The command-line form on each platform.",
-        "The editor extension runs in the editor's shared extension process: no entry stops it. Decide per editor whether the editor is its host."
+        "The command starts a native program of the package (.cline, cline.exe on Windows): seen running and stopped on Linux, macOS and Windows. On Linux and macOS it did not quit when asked and was ended after the grace period. Nothing started it again within a minute.",
+        "The agent inside an editor is not stopped: it runs in the editor's own extension process, and no editor is closed for it. The package folder @cline is no evidence of the terminal agent: the extension carries a copy of it and starts a background program from there.",
+        "The vendor's desktop application runs programs of its own (cline-app, cline-cli), named here in the folder where each installation has them: the Debian package, Cline.app, and the installation for one user on Windows. Seen running and stopped on Linux, macOS and Windows, with the background program it leaves beside it; nothing started it again within a minute. Not measured: the RPM package, and an installation in another folder.",
+        "On macOS a program called cline is this agent's only in the vendor's package."
       ],
-      "validated_platforms": []
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
     },
     "codex": {
       "host": [],
@@ -1024,7 +2006,13 @@
       "separable": [
         {
           "names": [
-            "codex"
+            "codex",
+            "codex-aarch64-apple-darwin",
+            "codex-aarch64-pc-windows-msvc",
+            "codex-aarch64-unknown-linux-musl",
+            "codex-x86_64-apple-darwin",
+            "codex-x86_64-pc-windows-msvc",
+            "codex-x86_64-unknown-linux-musl"
           ],
           "path_excludes": [
             "/codex.app/contents/macos/"
@@ -1103,6 +2091,26 @@
           ],
           "script_needles": [],
           "titles": []
+        },
+        {
+          "names": [
+            "node"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/cursor-agent/versions/",
+            "/caskroom/cursor-cli/"
+          ],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [
+            "/cursor-agent/versions/",
+            "/caskroom/cursor-cli/"
+          ],
+          "titles": []
         }
       ],
       "include_privileged": false,
@@ -1123,9 +2131,9 @@
         "Whether the editor closes its windows and its other processes when asked to quit, within the grace period, and keeps unsaved files.",
         "What tells the process that runs the agent from the editor's other processes, and whether the agent's commands in a terminal end with it, so that the editor need not be closed.",
         "The image of the editor installed from a Linux package: on Linux only the AppImage was measured.",
-        "The terminal agent, which has no entry.",
+        "The terminal agent (cursor-agent) runs on the Node.js of its own folder and is known by that folder: read in the vendor's installers for the three systems and in the Homebrew cask, and seen running on Linux. It is ended in the same stop as the editor; that stop was not measured. On Linux only the system account can read which program it runs.",
         "On Windows the editor is ended at once, without a request to quit: on one machine, with two releases of the editor and its default settings, an untitled document and an unsaved edit came back at the next start; work of the last second before the stop, notebooks and the chat input were not measured, and the editor's helper programs did not run there.",
-        "On macOS the stop was measured on an application named Cursor.app; one installed from the vendor's current download carries another name, and its stop was not measured under that name."
+        "On macOS the stop was measured on an application named Cursor.app and on the vendor's current download, Grok Build.app, whose program is still named Cursor."
       ],
       "validated_platforms": [
         "linux",
@@ -1142,9 +2150,25 @@
             "hermes"
           ],
           "path_excludes": [],
-          "path_needles": [],
+          "path_needles": [
+            "/.hermes/",
+            "/hermes/bundles/",
+            "/hermes agent.app/contents/"
+          ],
           "platforms": [
             "linux",
+            "macos"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "hermes agent"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
             "macos",
             "windows"
           ],
@@ -1153,27 +2177,72 @@
         },
         {
           "names": [
-            "python"
+            "python",
+            "pythonw"
           ],
           "path_excludes": [],
-          "path_needles": [],
+          "path_needles": [
+            "/.hermes/tools/",
+            "/.hermes/hermes-agent/",
+            "/hermes/bundles/",
+            "/hermes agent.app/contents/"
+          ],
           "platforms": [
             "linux",
-            "macos",
+            "macos"
+          ],
+          "script_needles": [
+            "/hermes-agent/",
+            "/hermes-agent'"
+          ],
+          "titles": []
+        },
+        {
+          "names": [
+            "python",
+            "pythonw"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/appdata/local/hermes/",
+            "/windowsapps/nousresearch.hermes"
+          ],
+          "platforms": [
             "windows"
           ],
           "script_needles": [
-            "/hermes-agent/"
+            "/hermes-agent/",
+            "/hermes-agent'"
           ],
+          "titles": []
+        },
+        {
+          "names": [
+            "hermes"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/appdata/local/hermes/",
+            "/windowsapps/nousresearch.hermes"
+          ],
+          "platforms": [
+            "windows"
+          ],
+          "script_needles": [],
           "titles": []
         }
       ],
       "signers": [],
       "to_measure": [
-        "The image and the command line of the installed program on each platform.",
-        "Whether another program starts it again after a stop, and how soon."
+        "The command runs the vendor's own Python, with its code on the command line. Seen running and stopped: the command on Linux, macOS and Windows; the desktop application, with the Python it starts, on macOS and as the vendor's package on Windows; the background service (gateway) on the three systems. Without an account, an agent at work was not seen.",
+        "The service manager starts the background service again after a stop: every five to ten seconds on Linux, where it never gives up, about every half minute on macOS; every later stop reached it. On Windows it is a task that runs at sign-in: nothing started it again within a minute.",
+        "Other programs are called hermes: one is this agent's only in a folder of its installations. The command of an installation with another HERMES_HOME is not known by its name; the Python it starts is, by the vendor's code it runs."
       ],
-      "validated_platforms": []
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
     },
     "openclaw": {
       "host": [],
@@ -1188,7 +2257,32 @@
           "path_needles": [],
           "platforms": [
             "linux",
-            "macos",
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "openclaw-desktop"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "openclaw.tray.winui"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/appdata/local/openclawtray/"
+          ],
+          "platforms": [
             "windows"
           ],
           "script_needles": [],
@@ -1213,20 +2307,41 @@
             "openclaw",
             "openclaw-gateway"
           ]
+        },
+        {
+          "names": [
+            "openclaw",
+            "openclaw-gateway"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/openclaw.app/contents/"
+          ],
+          "platforms": [
+            "macos"
+          ],
+          "script_needles": [],
+          "titles": []
         }
       ],
       "signers": [],
       "to_measure": [
-        "The command line of the gateway once it has named itself.",
-        "Whether a service manager starts the gateway again after a stop."
+        "The gateway names itself openclaw-gateway or openclaw; it was seen running and stopped on Linux, macOS and Windows, with the terminal interface. On macOS the service manager starts it again about every ten seconds; every later stop reached it. On Linux it does so every five to ten seconds until it gives up, after ten times: the gateway then stays down until the user starts it. On Windows nothing started it again within a minute.",
+        "The desktop application was seen running and stopped on the three systems; its program is openclaw-desktop on Linux and OpenClaw.Tray.WinUI.exe on Windows.",
+        "On macOS a program called openclaw is this agent's only in the vendor's application. The gateway and the terminal interface are known by their title or their script."
       ],
-      "validated_platforms": []
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
     },
     "paseo": {
       "host": [
         {
           "names": [
             "paseo",
+            "paseo.bin",
             "paseo helper",
             "paseo helper (plugin)"
           ],
@@ -1234,7 +2349,6 @@
           "path_needles": [],
           "platforms": [
             "linux",
-            "macos",
             "windows"
           ],
           "script_needles": [],
@@ -1253,23 +2367,46 @@
             "windows"
           ],
           "script_needles": [
-            "node_modules/@getpaseo/"
+            "node_modules/@getpaseo/",
+            "/.paseo/terminal-worker/"
           ],
           "titles": [
             "paseo daemon",
             "paseo supervisor",
             "paseo voice"
           ]
+        },
+        {
+          "names": [
+            "paseo",
+            "paseo.bin",
+            "paseo helper",
+            "paseo helper (plugin)"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/paseo.app/contents/"
+          ],
+          "platforms": [
+            "macos"
+          ],
+          "script_needles": [],
+          "titles": []
         }
       ],
       "include_privileged": false,
       "separable": [],
       "signers": [],
       "to_measure": [
-        "Whether the application and its daemon close when asked to quit, within the grace period.",
-        "Whether the supervisor starts the daemon again after a stop."
+        "The daemon started from the command line was seen running and stopped with its supervisor on Linux, macOS and Windows, and did not come back within a minute. Its terminals run in a program of their own (~/.paseo/terminal-worker), which outlives a restart of the daemon.",
+        "The desktop application closes when asked to, and its daemon with it, on Linux and macOS; on Windows it was ended at once. On Linux its program is Paseo.bin, which a launcher of the package starts.",
+        "On macOS a program called paseo is this agent's only in the vendor's application. The daemon started from the command line is known by its title or its script."
       ],
-      "validated_platforms": []
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
     },
     "pi": {
       "host": [],
@@ -1305,6 +2442,19 @@
             "node_modules/@earendil-works/pi-coding-agent/",
             "node_modules/@mariozechner/pi-coding-agent/"
           ],
+          "titles": []
+        },
+        {
+          "names": [
+            "node"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos"
+          ],
+          "script_needles": [],
           "titles": [
             "pi",
             "pi-rpc"
@@ -1313,11 +2463,31 @@
       ],
       "signers": [],
       "to_measure": [
-        "The title is two letters: whether another program of the same runtime names itself so on real machines.",
-        "A release installed as a program of its own, which has no entry."
+        "Seen running and stopped on Linux, macOS and Windows: the npm package and the installation of the vendor's installer. Nothing started it again within a minute.",
+        "On Linux and macOS the program replaces its command line with its title, so the title is all there is to tell it by: a program of the user that runs on the same runtime (node) and gives itself exactly the title \"pi\" is stopped too where this agent is stopped. This is known and accepted. On Windows the command line stays, and the title is not used.",
+        "A release unpacked by the user from the vendor's archive is a program of its own, wherever the user put it: it has no entry and is not stopped."
       ],
-      "validated_platforms": []
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
     }
+  },
+  "agent_stop_services": {
+    "claude_desktop": [
+      {
+        "image_needles": [
+          "/windowsapps/claude_"
+        ],
+        "names": [
+          "CoworkVMService"
+        ],
+        "platforms": [
+          "windows"
+        ]
+      }
+    ]
   },
   "agent_tool_privilege_keywords": {
     "browser": [
@@ -1494,7 +2664,7 @@
       "title": "Investigate prompt-injection bait"
     }
   ],
-  "date": "December 30th 2026",
+  "date": "December 31st 2026",
   "delegation_markers": {
     "spawn_goal_keys": [
       "description",
@@ -2388,7 +3558,7 @@
       "per_marker": false
     }
   ],
-  "signature": "63a314dd15e13187389138d6d3c5376200f9717ac3c4b792f599cf945d0c9407",
+  "signature": "f8af8ed7cb51c1c0cb5a46ee4f8eca0b29b796eb2157e295114884a409a246f2",
   "transcript_capture": {
     "creation_reorder_ms": 1000,
     "creation_time_slack_ms": 2000,
