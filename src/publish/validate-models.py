@@ -7,6 +7,7 @@ import ipaddress
 import hashlib
 import re
 import os
+import unicodedata
 from urllib.parse import urlparse
 
 
@@ -5005,6 +5006,771 @@ def validate_caller_check_params(data: dict) -> None:
             seen_fragments[fragment] = agent
 
 
+# Never an agent's program, whatever a stop or a quarantine plan says: system
+# processes, what carries a login or a terminal session, and the shells (an
+# agent runs under one, it is never one). The clients leave out an entry that
+# names one of them, so the two lists are the same.
+AGENT_STOP_SYSTEM_NAMES = frozenset({
+    'system', 'smss', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'svchost', 'dwm',
+    'explorer', 'launchd', 'systemd', 'init', 'loginwindow', 'windowserver', 'kernel_task',
+    'sshd', 'sshd-session', 'login', 'sudo', 'su', 'tmux', 'screen', 'sh', 'bash', 'zsh',
+    'dash', 'fish', 'ksh', 'csh', 'tcsh', 'pwsh', 'powershell', 'cmd', 'conhost',
+})
+
+
+# --- Agent quarantine plans ----------------------------------------------------
+# A plan names the files whose execute permission is taken away while an agent
+# is quarantined (edamame_foundation process_control/agent_quarantine). The
+# clients leave out an entry that could name another program; the lists and the
+# rules below are the same as theirs, so that such an entry is not published.
+
+# Programs many others share, by their name without a version.
+QUARANTINE_SHARED_PROGRAMS = frozenset({
+    'node', 'nodejs', 'bun', 'bunx', 'deno', 'python', 'pythonw', 'pypy', 'py', 'ruby', 'irb',
+    'java', 'javaw', 'perl', 'php', 'lua', 'luajit', 'julia', 'dotnet', 'mono', 'electron',
+    'erl', 'elixir', 'escript', 'osascript', 'wscript', 'cscript', 'mshta', 'rundll', 'tsx',
+    'ts-node', 'ash', 'mksh', 'nu', 'elvish', 'xonsh', 'busybox', 'toybox', 'coreutils', 'env',
+    'xargs', 'doas', 'pkexec', 'nohup', 'setsid', 'launchctl', 'systemctl', 'open', 'xdg-open',
+    'explorer', 'npm', 'npx', 'pnpm', 'pnpx', 'yarn', 'corepack', 'pip', 'pipx', 'uv', 'uvx',
+    'poetry', 'conda', 'mamba', 'gem', 'bundle', 'cargo', 'rustup', 'go', 'brew', 'volta',
+    'fnm', 'nvm', 'asdf', 'mise', 'docker', 'podman', 'git', 'gh', 'curl', 'wget', 'ssh', 'scp',
+    'make', 'code',
+})
+
+# Folder names many products share: a piece of evidence made of these only is
+# in the paths of programs that are not the agent's.
+QUARANTINE_SHARED_FOLDERS = frozenset({
+    'applications', 'contents', 'macos', 'resources', 'frameworks', 'helpers', 'library',
+    'application support', 'system', 'volumes', 'users', 'home', 'root', 'shared', 'public',
+    'usr', 'local', '.local', 'opt', 'bin', 'sbin', 'lib', 'lib64', 'libexec', 'share', 'etc',
+    'var', 'tmp', 'private', 'homebrew', 'linuxbrew', '.linuxbrew', 'cellar', 'caskroom',
+    'node_modules', '.bin', 'versions', 'version', 'current', 'latest', 'dist', 'vendor', 'app',
+    'apps', 'program files', 'program files (x86)', 'programdata', 'windowsapps', 'windows',
+    'system32', 'appdata', 'roaming', 'programs', 'npm', '.npm', '.npm-global', '.nvm', '.bun',
+    '.cargo', '.config', '.cache', 'install', 'global', 'site-packages', 'python', 'node',
+    'scripts', 'extensions',
+})
+
+# Folders below the packaged ones that are the system's or hold what many
+# programs use.
+QUARANTINE_SYSTEM_FOLDERS = frozenset({
+    'applications', 'apt', 'cargo', 'cups', 'dbus-1.0', 'debug', 'dpkg', 'firmware', 'flatpak',
+    'games', 'gcc', 'gnome-shell', 'gvfs', 'jvm', 'kernel', 'modules', 'openssh', 'packagekit',
+    'pam.d', 'polkit-1', 'rpm', 'rustlib', 'security', 'snapd', 'ssl', 'udev', 'xorg',
+})
+
+# Where a Linux package puts the folder of its product.
+QUARANTINE_PACKAGED_FOLDERS = (
+    '/usr/share/', '/usr/lib/', '/usr/lib64/', '/usr/libexec/',
+)
+
+# Where programs that are not the system's are installed below /usr.
+QUARANTINE_NOT_THE_SYSTEMS = (
+    '/usr/local/', '/usr/lib/node_modules/',
+)
+
+# The places of the operating system, where nothing is locked.
+QUARANTINE_SYSTEM_PLACES_MACOS = (
+    '/system/', '/bin/', '/sbin/', '/usr/', '/etc/', '/dev/', '/library/apple/',
+    '/private/etc/', '/private/var/db/',
+)
+
+# The same on Linux, but for what a plan names there as a package's.
+QUARANTINE_SYSTEM_PLACES_LINUX = (
+    '/bin/', '/sbin/', '/lib/', '/lib32/', '/lib64/', '/libx32/', '/usr/', '/etc/', '/boot/',
+    '/dev/', '/proc/', '/sys/', '/run/',
+)
+QUARANTINE_DIGITS = '0123456789'
+
+# Where the programs of the system and of its packages lie side by side: the
+# folder says nothing of whose a file is.
+QUARANTINE_COMMON_PROGRAMS = ('/usr/bin/', '/usr/local/bin/')
+
+
+class QuarantineRules:
+    """What a quarantine plan may name, with the lists the clients read from
+    the CVE params (`cve_params`)."""
+
+    def __init__(self, cve_params: dict):
+        self.runtimes = set(cve_params['script_runtime_basenames'])
+        self.session_roots = set(cve_params['desktop_session_root_roles'])
+
+    @staticmethod
+    def program_name(path: str) -> str:
+        name = path.replace('\\', '/').lower().rsplit('/', 1)[-1]
+        return name[:-len('.exe')] if name.endswith('.exe') else name
+
+    def _may_name(self, name: str) -> bool:
+        return (len(name) >= 2 and not re.search(r'[/\\:*?]', name) and not name.endswith('.exe')
+                and not name.startswith('edamame') and name not in AGENT_STOP_SYSTEM_NAMES
+                and name not in self.session_roots)
+
+    def is_shared_program(self, name: str) -> bool:
+        whole = name.rstrip(QUARANTINE_DIGITS + '.-')
+        without_version = re.split(r'[-_. ]', name)[0].rstrip(QUARANTINE_DIGITS)
+        return any(
+            form in QUARANTINE_SHARED_PROGRAMS or form in self.runtimes
+            or (len(form) >= 2 and not self._may_name(form))
+            for form in (name, whole, without_version))
+
+    def may_lock_name(self, name: str) -> bool:
+        """Never a runtime, a shell, a system or session program, or a program
+        of ours."""
+        name = self.program_name(name)
+        return self._may_name(name) and not self.is_shared_program(name)
+
+    @staticmethod
+    def _names_a_product(folder: str) -> bool:
+        return bool(folder and folder not in QUARANTINE_SHARED_FOLDERS
+                    and folder.strip(QUARANTINE_DIGITS + '.'))
+
+    def is_a_packages(self, needle: str) -> bool:
+        """Whether a needle written from /usr/ on names what a Linux package
+        installs for one product: the product's own folder, up to a '/', or
+        its one program in /usr/bin."""
+        if needle.startswith('/usr/bin/'):
+            name = needle[len('/usr/bin/'):]
+            return '/' not in name and self.may_lock_name(name)
+        if not needle.endswith('/'):
+            return False
+        for folder in QUARANTINE_PACKAGED_FOLDERS:
+            if needle.startswith(folder):
+                own = needle[len(folder):].split('/')[0]
+                return (self._names_a_product(own) and own not in QUARANTINE_SYSTEM_FOLDERS
+                        and '-linux-' not in own and not self.is_shared_program(own))
+        return False
+
+    def needle_problem(self, needle: str):
+        """Why `needle` is not evidence of one product; None when it is."""
+        if needle != needle.lower() or needle != needle.strip():
+            return "must be lower case without outer spaces"
+        if not needle.startswith('/') or re.search(r'[*?\\]', needle) or '/../' in needle:
+            return "must start with '/', and be written with '/' and without a wildcard"
+        if 'edamame' in needle:
+            return "is in the paths of EDAMAME's own programs"
+        if len(needle) < 6 or not any(self._names_a_product(part) for part in needle.split('/')):
+            return "names only folders many products share"
+        if (needle.startswith('/usr/') and not needle.startswith(QUARANTINE_NOT_THE_SYSTEMS)
+                and not self.is_a_packages(needle)):
+            return "names no product's own folder or program below /usr"
+        return None
+
+    @staticmethod
+    def place_problem(place: str, platforms):
+        """Why `place` is not a full path (or one under the home) of these
+        platforms; None when it is."""
+        if place.startswith('~/'):
+            rest = place[2:]
+        elif place.startswith('/'):
+            if 'windows' in platforms:
+                return "is no Windows path"
+            rest = place[1:]
+        elif re.match(r'[A-Za-z]:/', place):
+            if set(platforms) != {'windows'}:
+                return "is a Windows path"
+            rest = place[3:]
+        else:
+            return "must be a full path, or one under the home (~/)"
+        folders = rest.split('/')
+        if (re.search(r'[\\?\0]', place) or place != place.strip()
+                or any(folder in ('', '.', '..') for folder in folders)):
+            return "must be written with '/', without a step up or an empty folder"
+        if 'edamame' in place.lower():
+            return "is a place of EDAMAME's own programs"
+        wildcards = [folder for folder in folders if '*' in folder]
+        if len(wildcards) > 2 or '*' in folders[0]:
+            return "holds too many wildcards"
+        return None
+
+    def is_system_place(self, path: str, platform: str, needles) -> bool:
+        """Whether `path` is the operating system's, given the evidence of the
+        entry that names it."""
+        path = path.lower()
+        if path.startswith(QUARANTINE_NOT_THE_SYSTEMS):
+            return False
+        if platform == 'macos':
+            return path.startswith(QUARANTINE_SYSTEM_PLACES_MACOS)
+        if platform == 'linux':
+            return path.startswith(QUARANTINE_SYSTEM_PLACES_LINUX) and not any(
+                self.is_a_packages(needle) and quarantine_needle_in(needle, path)
+                for needle in needles)
+        return path[1:].startswith(':/windows/')
+
+
+def agents_own_names(stop_plan) -> set:
+    """The names that are one agent's without more evidence: those of the
+    entries of its stop plan that ask for no script and no title. A runtime is
+    named there with one or the other, so it is never the agent's own."""
+    return {name for role in ('separable', 'host') for entry in stop_plan[role]
+            if not entry['script_needles'] and not entry['titles'] for name in entry['names']}
+
+
+def common_program_named(text: str):
+    """The file of QUARANTINE_COMMON_PROGRAMS that a place names, or that a
+    piece of evidence is found in the path of (`/usr/bin/tool`, `/bin/tool`,
+    `/tool`); None when it is none there."""
+    text = text.lower()
+    for folder in QUARANTINE_COMMON_PROGRAMS:
+        at = -1
+        while (at := folder.find('/', at + 1)) >= 0:
+            name = text[len(folder) - at:]
+            if text.startswith(folder[at:]) and name and '/' not in name:
+                return name
+    return None
+
+
+def quarantine_needle_in(needle: str, path: str) -> bool:
+    """Whether the lower-case `path` holds `needle`: anywhere, but for one
+    written from /usr/ on, which is the start of the path, or in /usr/bin the
+    whole of it."""
+    if needle.startswith('/usr/bin/'):
+        return path == needle
+    if needle.startswith('/usr/'):
+        return path.startswith(needle)
+    return needle in path
+
+
+def _validate_quarantine_strings(value, where: str, may_be_empty: bool = True) -> None:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"'{where}' must be a list of strings")
+    if any(not item.strip() for item in value):
+        raise ValueError(f"'{where}' holds an empty item")
+    if len(set(value)) != len(value):
+        raise ValueError(f"'{where}' must not repeat an item")
+    if not value and not may_be_empty:
+        raise ValueError(f"'{where}' must not be empty")
+
+
+def validate_agent_quarantine_plans(value, key_name: str, cve_params, stop_plans) -> None:
+    # Per agent type, the programs that start it: the places they are at
+    # (`paths`), the names they are looked up by in the folders of
+    # `agent_quarantine_command_folders` (`commands`), and the evidence the
+    # real path of a file must hold to be the agent's (`needles`).
+    # - an entry holds exactly `platforms`, `paths`, `commands`, `needles`; it
+    #   names a place or a command, and always evidence;
+    # - no place, command or evidence of a runtime, a shell, a package
+    #   manager, a program of the operating system or one of ours;
+    # - in /usr/bin and /usr/local/bin, only a program under a name of the
+    #   agent's own (agents_own_names of `stop_plans`);
+    # - two agents never claim the same file: on one platform they share no
+    #   command and no place, and no place or evidence of one holds evidence
+    #   of the other;
+    # - a plan not measured on every platform says what is still to measure, or
+    #   why it has no entry there.
+    entry_keys = {'platforms', 'paths', 'commands', 'needles'}
+    plan_keys = {'entries', 'lock_images', 'validated_platforms', 'to_measure'}
+    platforms_known = {'macos', 'linux', 'windows'}
+    if not isinstance(value, dict):
+        raise ValueError(f"'{key_name}' must be an object")
+    if cve_params is None:
+        raise ValueError(
+            f"'{key_name}' is checked against the agents of cve-detection-params-db.json, "
+            "which must lie beside this file")
+    agents = set(cve_params['agent_process_names'])
+    if set(value) != agents:
+        raise ValueError(
+            f"'{key_name}' must hold one plan per agent of agent_process_names: "
+            f"missing {sorted(agents - set(value))}, unknown {sorted(set(value) - agents)}")
+    rules = QuarantineRules(cve_params)
+    claims = []
+    for agent, plan in value.items():
+        where = f"{key_name}.{agent}"
+        if not isinstance(plan, dict) or set(plan) != plan_keys:
+            raise ValueError(f"'{where}' must hold exactly {sorted(plan_keys)}")
+        if not isinstance(plan['lock_images'], bool):
+            raise ValueError(f"'{where}.lock_images' must be true or false")
+        if not isinstance(plan['entries'], list) or not plan['entries']:
+            raise ValueError(f"'{where}' must list at least one entry")
+        named = set()
+        own_names = agents_own_names(stop_plans[agent])
+        for i, entry in enumerate(plan['entries']):
+            at = f"{where}.entries[{i}]"
+            if not isinstance(entry, dict) or set(entry) != entry_keys:
+                raise ValueError(f"'{at}' must hold exactly {sorted(entry_keys)}")
+            for key in ('paths', 'commands'):
+                _validate_quarantine_strings(entry[key], f"{at}.{key}")
+            for key in ('platforms', 'needles'):
+                _validate_quarantine_strings(entry[key], f"{at}.{key}", may_be_empty=False)
+            platforms = set(entry['platforms'])
+            if not platforms <= platforms_known:
+                raise ValueError(f"'{at}.platforms' must name some of {sorted(platforms_known)}")
+            named |= platforms
+            if not entry['paths'] and not entry['commands']:
+                raise ValueError(f"'{at}' names neither a place nor a command")
+            for needle in entry['needles']:
+                problem = rules.needle_problem(needle)
+                if problem:
+                    raise ValueError(f"'{at}.needles': '{needle}' {problem}")
+            for place in entry['paths']:
+                problem = rules.place_problem(place, platforms)
+                if problem:
+                    raise ValueError(f"'{at}.paths': '{place}' {problem}")
+                name = place.rsplit('/', 1)[-1]
+                if '*' not in name and not rules.may_lock_name(name):
+                    raise ValueError(
+                        f"'{at}.paths': '{place}' names a runtime, a shell or a tool other "
+                        "programs share")
+                if any(rules.is_system_place(place, platform, entry['needles'])
+                       for platform in platforms):
+                    raise ValueError(f"'{at}.paths': '{place}' is a place of the operating system")
+            for text in entry['paths'] + entry['needles'] if platforms != {'windows'} else []:
+                name = common_program_named(text)
+                if name is not None and name not in own_names:
+                    raise ValueError(
+                        f"'{at}': '{text}' can name '{name}' of /usr/bin or /usr/local/bin, and "
+                        f"the stop plan of {agent} does not name that program without a script "
+                        "or a title")
+            for command in entry['commands']:
+                if (re.search(r'[/\\*?:~]', command) or command != command.strip()
+                        or command.lower().endswith('.exe') or not rules.may_lock_name(command)):
+                    raise ValueError(
+                        f"'{at}.commands': '{command}' must be the name of an agent's own program, "
+                        "without a path or '.exe'")
+            claims.append((agent, at, entry))
+        validated = plan['validated_platforms']
+        _validate_quarantine_strings(validated, f"{where}.validated_platforms")
+        if not set(validated) <= named:
+            raise ValueError(
+                f"'{where}.validated_platforms' must name some of the platforms its entries are "
+                f"for: {sorted(named)}")
+        _validate_quarantine_strings(plan['to_measure'], f"{where}.to_measure")
+        if not platforms_known <= set(validated) and not plan['to_measure']:
+            raise ValueError(
+                f"'{where}' is not validated on {sorted(platforms_known - set(validated))} "
+                "and does not say what is still to measure")
+    for agent, at, entry in claims:
+        for other_agent, other_at, other in claims:
+            if other_agent == agent or not set(entry['platforms']) & set(other['platforms']):
+                continue
+            texts = [text.lower() for text in entry['paths'] + entry['needles']]
+            shared = (
+                [command for command in entry['commands'] if command in other['commands']]
+                + [place for place in entry['paths'] if place in other['paths']]
+                + [needle for needle in other['needles']
+                   if any(quarantine_needle_in(needle, text) for text in texts)])
+            if shared:
+                raise ValueError(
+                    f"'{at}' and '{other_at}' both claim '{shared[0]}': "
+                    "two agents never share a program")
+
+
+def validate_agent_embedded_hosts(value, key_name: str, stop_plans) -> None:
+    # Per agent type, the editors it can run inside of as an extension. It has
+    # no process of its own there: a client shows the editor and never stops
+    # it. A client finds one by a running program of one of `names` and one
+    # of `folders` under the home of the account it runs as.
+    # - an entry holds exactly `platforms`, `names`, `folders`, none empty;
+    # - no name of an editor is in the agent's own stop plan;
+    # - a folder is under the home and names one extension.
+    entry_keys = {'platforms', 'names', 'folders'}
+    platforms_known = {'macos', 'linux', 'windows'}
+    if not isinstance(value, dict):
+        raise ValueError(f"'{key_name}' must be an object")
+    if not set(value) <= set(stop_plans):
+        raise ValueError(
+            f"'{key_name}' names agents without a stop plan: {sorted(set(value) - set(stop_plans))}")
+    for agent, editors in value.items():
+        where = f"{key_name}.{agent}"
+        if not isinstance(editors, list) or not editors:
+            raise ValueError(f"'{where}' must list at least one editor")
+        stopped = {name for role in ('separable', 'host')
+                   for entry in stop_plans[agent][role] for name in entry['names']}
+        for i, editor in enumerate(editors):
+            at = f"{where}[{i}]"
+            if not isinstance(editor, dict) or set(editor) != entry_keys:
+                raise ValueError(f"'{at}' must hold exactly {sorted(entry_keys)}")
+            for key in sorted(entry_keys):
+                _validate_quarantine_strings(editor[key], f"{at}.{key}", may_be_empty=False)
+            if not set(editor['platforms']) <= platforms_known:
+                raise ValueError(f"'{at}.platforms' must name some of {sorted(platforms_known)}")
+            for name in editor['names']:
+                if name != name.lower().strip() or re.search(r'[/\\*?:]|\.exe$', name):
+                    raise ValueError(
+                        f"'{at}.names': '{name}' must be a program's name: lower case, without a "
+                        "path or '.exe'")
+                if name in stopped:
+                    raise ValueError(f"'{at}.names': '{name}' is in the stop plan of {agent}")
+            for folder in editor['folders']:
+                problem = QuarantineRules.place_problem(folder, editor['platforms'])
+                if problem is None and not folder.startswith('~/'):
+                    problem = "must be under the home (~/)"
+                if problem is None and len(folder.rsplit('/', 1)[-1].replace('*', '')) < 8:
+                    problem = "is too short a name to be one extension's"
+                if problem:
+                    raise ValueError(f"'{at}.folders': '{folder}' {problem}")
+
+
+def validate_agent_stop_services(value, key_name: str, stop_plans) -> None:
+    # Per agent type, the services of the system its application brings. They
+    # run apart from the application, without it and as the system account, so
+    # no stop plan finds them: a client ends them with the agent and starts
+    # them again when the agent is allowed again. A client acts on a service
+    # only when its name and the real path of the program it runs both match.
+    # - an entry holds exactly `platforms`, `names`, `image_needles`, none
+    #   empty; services are known on Windows only;
+    # - a name is a service's name as the system writes it, never ours;
+    # - an image needle is lower case, written with `/`, and lies in a place
+    #   the agent's own stop plan names on that platform;
+    # - two agents never name the same service;
+    # - the clients have code for the agent: they never act on a process of
+    #   the system account for another one.
+    entry_keys = {'platforms', 'names', 'image_needles'}
+    platforms_known = {'windows'}
+    if not isinstance(value, dict):
+        raise ValueError(f"'{key_name}' must be an object")
+    if not set(value) <= set(stop_plans):
+        raise ValueError(
+            f"'{key_name}' names agents without a stop plan: {sorted(set(value) - set(stop_plans))}")
+    claimed = {}
+    for agent, services in value.items():
+        where = f"{key_name}.{agent}"
+        if agent not in AGENTS_THE_CLIENTS_KNOW:
+            raise ValueError(
+                f"'{where}': the clients have no code for this agent and never act on a process "
+                "of the system account for it")
+        if not isinstance(services, list) or not services:
+            raise ValueError(f"'{where}' must list at least one service")
+        for i, service in enumerate(services):
+            at = f"{where}[{i}]"
+            if not isinstance(service, dict) or set(service) != entry_keys:
+                raise ValueError(f"'{at}' must hold exactly {sorted(entry_keys)}")
+            for key in sorted(entry_keys):
+                _validate_quarantine_strings(service[key], f"{at}.{key}", may_be_empty=False)
+            if not set(service['platforms']) <= platforms_known:
+                raise ValueError(f"'{at}.platforms' must name some of {sorted(platforms_known)}")
+            for name in service['names']:
+                if (name != name.strip() or len(name) < 4 or re.search(r'[/\\*?:]', name)
+                        or name.lower().startswith('edamame')):
+                    raise ValueError(
+                        f"'{at}.names': '{name}' must be the name of a service of the agent's "
+                        "application")
+                other = claimed.setdefault(name.lower(), at)
+                if other != at:
+                    raise ValueError(f"'{at}' and '{other}' both name the service '{name}'")
+            places = [needle for role in ('separable', 'host')
+                      for entry in stop_plans[agent][role]
+                      if set(service['platforms']) <= set(entry['platforms'])
+                      for needle in entry['path_needles']]
+            for needle in service['image_needles']:
+                if needle != needle.lower().strip() or re.search(r'[\\*?]', needle):
+                    raise ValueError(
+                        f"'{at}.image_needles': '{needle}' must be lower case, written with '/' "
+                        "and without a wildcard")
+                if not any(place in needle for place in places):
+                    raise ValueError(
+                        f"'{at}.image_needles': '{needle}' is in no place the stop plan of "
+                        f"{agent} names")
+
+
+def validate_agent_quarantine_command_folders(value, key_name: str) -> None:
+    # Per platform, the folders a user's programs are started from, where
+    # the `commands` of the quarantine plans are looked up.
+    platforms_known = {'macos', 'linux', 'windows'}
+    if not isinstance(value, dict) or set(value) != platforms_known:
+        raise ValueError(f"'{key_name}' must hold exactly {sorted(platforms_known)}")
+    for platform, folders in value.items():
+        where = f"{key_name}.{platform}"
+        _validate_quarantine_strings(folders, where, may_be_empty=False)
+        for folder in folders:
+            problem = QuarantineRules.place_problem(folder, {platform})
+            if problem:
+                raise ValueError(f"'{where}': '{folder}' {problem}")
+# Agents known from the published files only.
+#
+# `agent_install_markers` names agents the clients have no code for: the files
+# the product leaves below a home say it is installed, its stop and quarantine
+# plans say what is stopped and locked. Nobody measured such an agent in the
+# client, so its plans are held to more than the others: evidence that names a
+# product, no program of everyday use, no process of the system account. The
+# clients leave out what is refused here (edamame_foundation
+# src/published_agents.rs), and the lists below are the lists there: a change
+# is made in both.
+
+# The agents every client that reads the key has code for. A client reads
+# nothing of them from the key. An agent that gets code in a later client is
+# NOT added here: the clients before it still know it from the files only.
+AGENTS_THE_CLIENTS_KNOW = frozenset({
+    'claude_code', 'claude_desktop', 'cline', 'codex', 'cursor', 'hermes', 'openclaw', 'paseo', 'pi',
+})
+
+# Where those agents keep their files, as the first names of a place below the
+# home (lower case): a marker there would report another agent wherever one of
+# them is.
+PLACES_OF_THE_KNOWN_AGENTS = (
+    '.claude', '.claude.json', '.cline', '.codex', '.cursor', '.hermes', '.openclaw', '.paseo', '.pi',
+    'library/application support/claude', 'library/application support/cursor',
+    'appdata/roaming/claude', 'appdata/roaming/cursor', 'appdata/local/hermes',
+    '.config/claude', '.config/cursor', '.local/share/claude', '.local/share/claude-desktop',
+)
+
+# The most agents a client takes from the files, and the most markers of one
+# list: each is looked up on every pass.
+MAX_PUBLISHED_AGENTS = 16
+MAX_MARKERS_PER_LIST = 8
+
+# Programs of everyday use that no published agent can be, by tool name: what a
+# person works in, what guards the device, what keeps its data. An
+# application's helpers (`<name> helper ...`) are covered by its name.
+ORDINARY_PROGRAMS = frozenset({
+    # Browsers.
+    'arc', 'brave', 'brave browser', 'brave-browser', 'chrome', 'chromium', 'chromium-browser',
+    'duckduckgo', 'firefox', 'firefox-bin', 'firefox-esr', 'google chrome', 'google-chrome',
+    'google-chrome-stable', 'iexplore', 'librewolf', 'microsoft edge', 'microsoft-edge',
+    'microsoft-edge-stable', 'msedge', 'opera', 'safari', 'tor browser', 'vivaldi',
+    'vivaldi-bin',
+    # Passwords and keys.
+    '1password', '1password-browsersupport', 'bitwarden', 'dashlane', 'enpass',
+    'gnome-keyring-daemon', 'gpg-agent', 'keepass', 'keepassxc', 'keeper',
+    'keeperpasswordmanager', 'keychain access', 'kwalletd5', 'kwalletd6', 'lastpass',
+    'nordpass', 'okta verify', 'op', 'passwords', 'proton pass', 'ssh-agent',
+    # Security, device management, private networks.
+    'anyconnect', 'auditbeat', 'auditd', 'avast', 'avastsvc', 'avastui', 'avgui', 'avp',
+    'bdservicehost', 'bitdefender', 'blockblock', 'cbdefense', 'cisco secure client', 'clamd',
+    'clamscan', 'cloudflare warp', 'com.crowdstrike.falcon.agent', 'company portal',
+    'cortex xdr', 'csfalconcontainer', 'csfalconservice', 'cyserver', 'cytray', 'duo desktop',
+    'egui', 'ekrn', 'elastic-agent', 'elastic-endpoint', 'falcon', 'falcon-sensor', 'falcond',
+    'firewalld', 'freshclam', 'globalprotect', 'intunemdmagent', 'intunemdmdaemon', 'jamf',
+    'jamf protect', 'jamfagent', 'jamfdaemon', 'jamfprotect', 'kandji', 'little snitch',
+    'little snitch agent', 'lulu', 'malwarebytes', 'mbam', 'mbamservice', 'mdatp',
+    'microsoft defender', 'msmpeng', 'mssense', 'nessusd', 'nissrv', 'nordvpn', 'openvpn',
+    'osqueryd', 'ossec', 'pangpa', 'pangps', 'protonvpn', 'qualys-cloud-agent', 'qualysagent',
+    'santa', 'santad', 'savservice', 'securityhealthservice', 'sentinelagent', 'sentinelctl',
+    'sentineld', 'sentinelone', 'sophos', 'sophosui', 'tailscale', 'tailscaled', 'taniumclient',
+    'velociraptor', 'vpnagentd', 'warp-svc', 'wazuh-agentd', 'wdavdaemon', 'wireguard', 'xagt',
+    'zscaler', 'zstunnel',
+    # Backup and synchronisation.
+    'acronis', 'acronis true image', 'arq', 'arqagent', 'backblaze', 'backupd', 'borg', 'box',
+    'bzserv', 'bztransmit', 'carbon copy cloner', 'crashplan', 'crashplanservice', 'dropbox',
+    'duplicati', 'google drive', 'googledrivefs', 'nextcloud', 'onedrive', 'rclone', 'restic',
+    'superduper!', 'syncthing', 'time machine', 'veeam', 'veeamagent',
+    # Messages, calls, mail, documents.
+    'acrobat', 'adobe acrobat', 'calendar', 'discord', 'excel', 'facetime', 'finder', 'keynote',
+    'libreoffice', 'mail', 'messages', 'microsoft excel', 'microsoft outlook',
+    'microsoft powerpoint', 'microsoft teams', 'microsoft word', 'ms-teams', 'notes', 'notepad',
+    'notion', 'numbers', 'obsidian', 'olk', 'onenote', 'outlook', 'pages', 'photos', 'powerpnt',
+    'preview', 'signal', 'skype', 'slack', 'soffice', 'soffice.bin', 'spotify', 'teams',
+    'telegram', 'textedit', 'thunderbird', 'vlc', 'webex', 'whatsapp', 'winword', 'zoom',
+    'zoom.us',
+    # Terminals, editors, tools of a developer's work.
+    'alacritty', 'android studio', 'clion', 'code', 'code - insiders', 'codium',
+    'com.docker.backend', 'containerd', 'curl', 'devenv', 'docker', 'docker desktop', 'dockerd',
+    'electron', 'emacs', 'ghostty', 'git', 'gnome-terminal', 'gnome-terminal-server', 'goland',
+    'idea', 'intellij idea', 'iterm', 'iterm2', 'kitty', 'konsole', 'make', 'mysqld', 'nano',
+    'nginx', 'nvim', 'openconsole', 'podman', 'postgres', 'pycharm', 'redis-server', 'rider',
+    'rsync', 'rustrover', 'ssh', 'sublime text', 'sublime_text', 'terminal', 'vim',
+    'visual studio code', 'vscodium', 'webstorm', 'wezterm', 'wezterm-gui', 'windowsterminal',
+    'wt', 'xcode', 'xterm',
+})
+
+# Directory and file names many products share, without a leading dot, an
+# extension or a version. A place made of these only says nothing of which
+# product is there.
+SHARED_NAMES = frozenset({
+    # Where systems and people keep programs and files.
+    'app', 'appdata', 'application support', 'applications', 'apps', 'bin', 'cache', 'caches',
+    'caskroom', 'cellar', 'containers', 'contents', 'data', 'desktop', 'dev', 'documents',
+    'downloads', 'etc', 'frameworks', 'group containers', 'helpers', 'home', 'homebrew',
+    'launchagents', 'lib', 'libexec', 'library', 'linuxbrew', 'local', 'locallow', 'macos',
+    'microsoft', 'opt', 'preferences', 'private', 'program files', 'program files (x86)',
+    'programdata', 'programs', 'public', 'resources', 'roaming', 'root', 'run', 'sbin',
+    'scripts', 'share', 'shared', 'snap', 'start menu', 'state', 'system', 'temp', 'tmp',
+    'users', 'usr', 'var', 'volumes', 'windows', 'windowsapps',
+    # Runtimes, package managers and their directories.
+    'asdf', 'bun', 'bunx', 'cargo', 'deno', 'dist-packages', 'fnm', 'global', 'install', 'java',
+    'mise', 'node', 'node_modules', 'nodejs', 'npm', 'npm-global', 'npx', '_npx', 'nvm', 'pip',
+    'pipx', 'pnpm', 'pyenv', 'python', 'ruby', 'rustup', 'site-packages', 'uv', 'uvx', 'venv',
+    'volta', 'yarn',
+    # Editors' own directories, and what any product has in its own.
+    'agent', 'agents', 'build', 'cli', 'config', 'current', 'dist', 'extensions', 'git',
+    'gitconfig', 'index', 'latest', 'logs', 'main', 'plugins', 'releases', 'server', 'sessions',
+    'settings', 'skills', 'src', 'ssh', 'update', 'user', 'vendor', 'versions', 'vscode',
+    'vscode-server',
+})
+
+# The places of a home nothing is looked for in, as the first names of a path:
+# where a person keeps their own files, and where macOS keeps those of each
+# application and of the cloud drives (a look there asks the person).
+PLACES_NOT_LOOKED_AT = frozenset({
+    'desktop', 'documents', 'downloads', 'dropbox', 'google drive', 'icloud drive',
+    'library/cloudstorage', 'library/containers', 'library/group containers',
+    'library/mobile documents', 'movies', 'music', 'onedrive', 'pictures', 'public', 'videos',
+})
+
+# File endings left out before a name is compared.
+FILE_ENDINGS = ('.app', '.cjs', '.db', '.exe', '.js', '.json', '.jsonl', '.md', '.mjs', '.plist',
+                '.py', '.sqlite', '.toml', '.yaml', '.yml')
+
+_ASCII_LOWER = {ord(c): ord(c) + 32 for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'}
+
+
+def is_ordinary_program(name: str) -> bool:
+    """Whether `name` (a tool name) is a program of everyday use, or a helper
+    of one."""
+    return any(
+        name.startswith(ordinary)
+        and (len(name) == len(ordinary) or name[len(ordinary):].startswith(' helper'))
+        for ordinary in ORDINARY_PROGRAMS)
+
+
+def names_a_product(place: str) -> bool:
+    """Whether `place`, a piece of a path written with '/', names a product:
+    one of its names is neither shared nor an ordinary program's. A name the
+    piece cuts off (no '/' before or after it) may be a part of a shared one,
+    and then counts as shared."""
+    segments = place.translate(_ASCII_LOWER).split('/')
+    for index, segment in enumerate(segments):
+        name = segment.lstrip('.@')
+        for ending in FILE_ENDINGS:
+            if name.endswith(ending):
+                name = name[:-len(ending)]
+                break
+        name = name.rstrip('0123456789.-_ ')
+        if len(name) < 3 or is_ordinary_program(name):
+            continue
+        cut_before, cut_after = index == 0, index == len(segments) - 1
+        if cut_before and cut_after:
+            shared = lambda listed: name in listed
+        elif cut_after:
+            shared = lambda listed: listed.startswith(name)
+        elif cut_before:
+            shared = lambda listed: listed.endswith(name)
+        else:
+            shared = lambda listed: listed == name
+        if not any(shared(listed) for listed in SHARED_NAMES | ORDINARY_PROGRAMS):
+            return True
+    return False
+
+
+def agent_marker_problem(marker):
+    """Why `marker` cannot say that a product is installed, or None. It is a
+    place below the home, written with '/', without a step up or a wildcard,
+    outside the places nothing is looked for in, that names a product."""
+    if not isinstance(marker, str) or not marker or marker != marker.strip():
+        return 'must be a text without outer spaces'
+    if marker.startswith(('/', '~')) or ':' in marker or '\\' in marker:
+        return "must be a place below the home, written with '/'"
+    if '*' in marker or '?' in marker or any(unicodedata.category(c) == 'Cc' for c in marker):
+        return 'must hold no wildcard and no control character'
+    names = marker.split('/')
+    if any(name in ('', '.', '..') for name in names):
+        return "must hold no empty name, no '.' and no '..'"
+    lowered = marker.translate(_ASCII_LOWER)
+    if any(f'{lowered}/'.startswith(f'{place}/') for place in PLACES_NOT_LOOKED_AT):
+        return "lies where a person or macOS keeps files, and nothing is looked for"
+    if not names_a_product(f'/{marker}/'):
+        return 'names no product: it is a shared place or an ordinary program\'s'
+    for place in PLACES_OF_THE_KNOWN_AGENTS:
+        if lowered == place or lowered.startswith(place + '/'):
+            return f"lies in '{place}', which another agent writes"
+    return None
+
+
+def validate_agent_install_markers(value, key_name: str, agents, labels) -> None:
+    """Per agent the clients have no code for, the files its product leaves
+    below a home, on every desktop platform (`common`) and per platform."""
+    list_keys = {'common', 'macos', 'linux', 'windows'}
+    if not isinstance(value, dict):
+        raise ValueError(f"'{key_name}' must be an object")
+    if len(value) > MAX_PUBLISHED_AGENTS:
+        raise ValueError(
+            f"'{key_name}' names {len(value)} agents: a client takes {MAX_PUBLISHED_AGENTS} at most")
+    owners = {}
+    for agent, markers in value.items():
+        where = f"{key_name}.{agent}"
+        if not re.fullmatch(r'[a-z0-9_]{2,40}', agent) or agent == 'host':
+            raise ValueError(f"'{where}': an agent type is 2 to 40 of a-z, 0-9 and '_', and not 'host'")
+        if agent in AGENTS_THE_CLIENTS_KNOW:
+            raise ValueError(
+                f"'{where}': the clients have code for this agent and read nothing of it here")
+        if agent not in agents:
+            raise ValueError(
+                f"'{where}' must be an agent of agent_process_names in cve-detection-params-db.json: "
+                "without its programs it could be neither recognised nor stopped")
+        if not labels.get(agent, '').strip():
+            raise ValueError(
+                f"'{where}' needs a name to show in workspace_attribution's agent_labels")
+        if not isinstance(markers, dict) or set(markers) != list_keys:
+            raise ValueError(f"'{where}' must hold exactly {sorted(list_keys)}")
+        for list_key in sorted(list_keys):
+            listed = markers[list_key]
+            if not isinstance(listed, list):
+                raise ValueError(f"'{where}.{list_key}' must be a list")
+            if len(listed) > MAX_MARKERS_PER_LIST:
+                raise ValueError(f"'{where}.{list_key}' must hold {MAX_MARKERS_PER_LIST} markers at most")
+            for marker in listed:
+                problem = agent_marker_problem(marker)
+                if problem:
+                    raise ValueError(f"'{where}.{list_key}': {marker!r} {problem}")
+        every = markers['common'] + markers['macos'] + markers['linux'] + markers['windows']
+        if not every:
+            raise ValueError(f"'{where}' must hold at least one marker")
+        for platform in ('macos', 'linux', 'windows'):
+            on_platform = [marker.lower() for marker in markers['common'] + markers[platform]]
+            if len(set(on_platform)) != len(on_platform):
+                raise ValueError(f"'{where}' lists a marker twice on {platform}")
+        # One file says one product is installed: a marker of one agent is
+        # not one of another, nor above or below it.
+        for marker in every:
+            lowered = marker.lower()
+            for other, other_agent in owners.items():
+                if other_agent != agent and (
+                        lowered == other or lowered.startswith(other + '/')
+                        or other.startswith(lowered + '/')):
+                    raise ValueError(
+                        f"'{where}': '{marker}' is claimed by '{other_agent}' too ('{other}')")
+            owners[lowered] = agent
+
+
+def validate_plans_of_published_agents(data: dict, agents: dict) -> None:
+    """The process names (`agents`, of the CVE params) and the stop and
+    quarantine plans of the agents the clients have no code for. A client
+    leaves out the plan entry refused here; a file that holds one would
+    promise a stop that does not happen."""
+    def refuse_unnamed(evidence, where: str) -> None:
+        if not evidence:
+            raise ValueError(
+                f"'{where}' asks for no evidence: a name alone is anyone's program")
+        for piece in evidence:
+            if not names_a_product(piece):
+                raise ValueError(
+                    f"'{where}': '{piece}' names no product: it is a shared place or an "
+                    "ordinary program's")
+
+    def refuse_ordinary(names, where: str) -> None:
+        for name in names:
+            if is_ordinary_program(name):
+                raise ValueError(f"'{where}': '{name}' is a program of everyday use, not an agent's")
+
+    for agent, names in agents.items():
+        if agent not in AGENTS_THE_CLIENTS_KNOW:
+            refuse_ordinary(names, f"agent_process_names.{agent}")
+    for agent, plan in data['agent_stop_plans'].items():
+        if agent in AGENTS_THE_CLIENTS_KNOW:
+            continue
+        where = f"agent_stop_plans.{agent}"
+        if plan['include_privileged']:
+            raise ValueError(
+                f"'{where}.include_privileged' must be false: the clients have no code for this "
+                "agent and never stop a process of the system account for it")
+        for role in ('separable', 'host'):
+            for i, entry in enumerate(plan[role]):
+                at = f"{where}.{role}[{i}]"
+                refuse_ordinary(entry['names'], f"{at}.names")
+                # A title is a whole name, a needle a piece of a path.
+                refuse_unnamed(
+                    entry['path_needles'] + entry['script_needles']
+                    + [f'/{title}/' for title in entry['titles']], at)
+    for agent, plan in data.get('agent_quarantine_plans', {}).items():
+        if agent in AGENTS_THE_CLIENTS_KNOW:
+            continue
+        for i, entry in enumerate(plan['entries']):
+            at = f"agent_quarantine_plans.{agent}.entries[{i}]"
+            files = [file.strip().translate(_ASCII_LOWER).replace('\\', '/').rsplit('/', 1)[-1]
+                     for file in entry['paths'] + entry['commands']]
+            refuse_ordinary([file.removesuffix('.exe') for file in files], at)
+            refuse_unnamed(entry['needles'], at)
+
+
 def validate_agent_visibility_params(filename: str) -> None:
     """Validate agent-visibility-params-db.json structure.
 
@@ -5071,6 +5837,20 @@ def validate_agent_visibility_params(filename: str) -> None:
         # to be stopped: the agent's own programs, the program it cannot be
         # separated from, its signers (2.4.1).
         'agent_stop_plans',
+        # Per agent type, the editors it can run inside of, which are shown
+        # and never stopped (2.4.2).
+        'agent_embedded_hosts',
+        # Per agent type, the services of the system its application brings,
+        # ended with the agent and started again with it (2.4.2).
+        'agent_stop_services',
+        # Per agent type, the programs that start it, which are made
+        # non-runnable while the agent is quarantined, and per platform the
+        # folders its commands are looked up in (2.4.2).
+        'agent_quarantine_plans',
+        'agent_quarantine_command_folders',
+        # Per agent type the clients have no code for, the files its product
+        # leaves below a home: one of them says it is installed (2.4.2).
+        'agent_install_markers',
     }
 
     def validate_string_list(value, key_name: str) -> None:
@@ -6567,17 +7347,6 @@ def validate_agent_visibility_params(filename: str) -> None:
         entry_keys = {'platforms', 'names', 'path_needles', 'path_excludes', 'script_needles', 'titles'}
         plan_keys = {'separable', 'host', 'signers', 'include_privileged', 'validated_platforms', 'to_measure'}
         platforms_known = {'macos', 'linux', 'windows'}
-        # Never an agent's program, whatever a plan says: system processes,
-        # what carries a login or a terminal session, and the shells (an
-        # agent runs under one, it is never one). The clients leave out an
-        # entry that names one of them, so the two lists are the same.
-        system_names = {
-            'system', 'smss', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'svchost',
-            'dwm', 'explorer', 'launchd', 'systemd', 'init', 'loginwindow', 'windowserver',
-            'kernel_task', 'sshd', 'sshd-session', 'login', 'sudo', 'su', 'tmux', 'screen',
-            'sh', 'bash', 'zsh', 'dash', 'fish', 'ksh', 'csh', 'tcsh',
-            'pwsh', 'powershell', 'cmd', 'conhost',
-        }
         if not isinstance(value, dict):
             raise ValueError(f"'{key_name}' must be an object")
         if cve_params is None:
@@ -6638,7 +7407,7 @@ def validate_agent_visibility_params(filename: str) -> None:
                     for name in names:
                         check_text(name, f"'{at}.names'")
                         if (re.search(r'[/\\:*?]', name) or name.endswith('.exe') or len(name) < 2
-                                or name.startswith('edamame') or name in system_names
+                                or name.startswith('edamame') or name in AGENT_STOP_SYSTEM_NAMES
                                 or name in session_roots):
                             raise ValueError(
                                 f"'{at}.names': '{name}' must be an agent's own program name, "
@@ -6845,6 +7614,34 @@ def validate_agent_visibility_params(filename: str) -> None:
         _sibling_cve_detection_params(filename),
         data['agent_identity_paths']['title_runtimes'],
     )
+    validate_agent_embedded_hosts(
+        data['agent_embedded_hosts'],
+        'agent_embedded_hosts',
+        data['agent_stop_plans'],
+    )
+    validate_agent_stop_services(
+        data['agent_stop_services'],
+        'agent_stop_services',
+        data['agent_stop_plans'],
+    )
+    validate_agent_quarantine_plans(
+        data['agent_quarantine_plans'],
+        'agent_quarantine_plans',
+        _sibling_cve_detection_params(filename),
+        data['agent_stop_plans'],
+    )
+    validate_agent_quarantine_command_folders(
+        data['agent_quarantine_command_folders'],
+        'agent_quarantine_command_folders',
+    )
+    process_names = _sibling_cve_detection_params(filename)['agent_process_names']
+    validate_agent_install_markers(
+        data['agent_install_markers'],
+        'agent_install_markers',
+        process_names,
+        data['workspace_attribution']['agent_labels'],
+    )
+    validate_plans_of_published_agents(data, process_names)
 
     print("Agent visibility params validation successful")
 

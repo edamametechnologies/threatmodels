@@ -47,7 +47,7 @@ EDAMAME also sends a notification record to your EDAMAME Portal account when pro
 * When the app checks your Portal plan: this computer's host name and the type of its operating system. Unless you renamed the device in the Portal, the host name becomes its name in your Portal account
 
 **How EDAMAME processes and keeps this data**
-* Prompts are analyzed by Microsoft Azure OpenAI Service, on EDAMAME's behalf. Your account and device identifiers are not forwarded to it
+* Prompts are analyzed on EDAMAME's behalf by Anthropic's Claude model on Amazon Bedrock, a service of Amazon Web Services, in the European Union. Your account and device identifiers are not forwarded to it
 * EDAMAME stores each prompt and its answer, with your account and device identifiers, so that a repeated request from your account is not analyzed twice. These entries are set to expire 12 hours after they are written
 * Notification records are set to expire 1 day after they are sent. A Portal finding history entry is set to expire 90 days after this device last reported the same findings
 * EDAMAME records token usage per account and device to apply your plan's limits. It also reviews usage in internal reports that name accounts by email address. On the free plan, once your account has used 80% of its monthly tokens, EDAMAME gives your email address to its email outreach provider, Apollo.io, to send you discount offers

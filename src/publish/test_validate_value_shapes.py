@@ -13,9 +13,13 @@ the tampering check to alert before that check may. The whitelist classes
 run it on copies of the named whitelists with one refused or accepted
 entry, and read what each domain pattern admits. `AgentStopPlans` runs it on
 copies of the agent visibility params with one refused or accepted stop plan.
+`AgentQuarantinePlans` does the same for the quarantine plans.
+copies of the agent visibility params with one refused or accepted stop plan,
+`PublishedAgents` on copies that name an agent the clients have no code for.
 
 Run: python3 src/publish/test_validate_value_shapes.py (CI: test_validate.yml).
 """
+import fnmatch
 import hashlib
 import importlib.util
 import ipaddress
@@ -571,6 +575,39 @@ class AgentIdentityPaths(unittest.TestCase):
             for entry in needles:
                 self.assertNotIn(entry["needle"], text)
 
+    def test_the_desktop_application_of_cline_is_attributed_to_it(self):
+        # Its programs are not called like the command. Each is named with
+        # the folder its installation has: a program that is only called like
+        # one of them is not Cline's.
+        paths = json.loads(VISIBILITY.read_text())["agent_identity_paths"]
+        own = [
+            "/usr/bin/cline-app", "/usr/bin/cline-cli",
+            "/Applications/Cline.app/Contents/MacOS/cline-app",
+            "/Users/dev/Applications/Cline.app/Contents/MacOS/cline-cli",
+            "C:\\Users\\dev\\AppData\\Local\\Cline\\cline-app.exe",
+            "C:\\Users\\dev\\AppData\\Local\\Cline\\cline-cli.exe",
+        ]
+        others = [
+            "/home/dev/bin/cline-app", "/usr/bin/cline-app-notes", "/usr/local/bin/cline-cli",
+            "/Applications/Not Cline.app/Contents/MacOS/cline-app",
+            "C:\\Users\\dev\\AppData\\Local\\Cline Notes\\cline-app.exe",
+            "C:\\Tools\\cline-cli.exe",
+        ]
+
+        def plain(text):
+            return text.replace("\\", "/").lower()
+
+        for key in ("scope_lineage_paths", "scope_parent_paths"):
+            patterns = [plain(pattern) for pattern in paths[key]["cline"]]
+            for text in own + others:
+                self.assertEqual(
+                    any(fnmatch.fnmatchcase(plain(text), pattern) for pattern in patterns),
+                    text in own, f"{key}: {text}")
+        needles = [entry["needle"] for entry in paths["lineage_needles"]
+                   if entry["agent_type"] == "cline"]
+        for text in own:
+            self.assertTrue(any(needle in text.lower() for needle in needles), text)
+
     def test_refused_values_name_their_key(self):
         def needle(text, agent, at=None, with_store=False):
             def mutate(data):
@@ -659,9 +696,14 @@ class AgentStopPlans(unittest.TestCase):
     # published file move together.
     VALIDATED = {
         "claude_code": ["linux", "macos", "windows"],
-        "claude_desktop": ["macos"],
+        "claude_desktop": ["macos", "windows"],
+        "cline": ["linux", "macos", "windows"],
         "codex": ["linux", "macos", "windows"],
         "cursor": ["linux", "macos", "windows"],
+        "hermes": ["linux", "macos", "windows"],
+        "openclaw": ["linux", "macos", "windows"],
+        "paseo": ["linux", "macos", "windows"],
+        "pi": ["linux", "macos", "windows"],
     }
 
     def test_the_published_plans_validate(self):
@@ -696,6 +738,90 @@ class AgentStopPlans(unittest.TestCase):
                         self.assertTrue(
                             entry["path_needles"] or entry["script_needles"] or entry["titles"],
                             f"{agent}: a runtime named without evidence")
+
+    def test_the_title_pi_is_read_on_one_runtime_and_only_where_a_title_shows(self):
+        # Two letters any program may choose: nothing wider than what the
+        # agent really runs as.
+        plan = json.loads(VISIBILITY.read_text())["agent_stop_plans"]["pi"]
+        titled = [entry for entry in plan["separable"] + plan["host"] if entry["titles"]]
+        self.assertEqual(titled, [{
+            "names": ["node"], "platforms": ["linux", "macos"], "titles": ["pi", "pi-rpc"],
+            "path_needles": [], "path_excludes": [], "script_needles": [],
+        }])
+
+    def test_hermes_is_known_by_its_own_folders(self):
+        # Other programs have that name.
+        plan = json.loads(VISIBILITY.read_text())["agent_stop_plans"]["hermes"]
+        named = [entry for entry in plan["separable"] if entry["names"] == ["hermes"]]
+        self.assertEqual(
+            {name for entry in named for name in entry["platforms"]}, self.PLATFORMS)
+        for entry in named:
+            self.assertTrue(entry["path_needles"])
+            for path in ("/usr/local/bin/hermes", "/home/u/.cargo/bin/hermes", "/usr/bin/hermes",
+                         "/home/u/app/node_modules/hermes-engine/linux64-bin/hermes",
+                         "c:/tools/hermes.exe"):
+                self.assertFalse(any(needle in path for needle in entry["path_needles"]), path)
+
+    def test_the_terminal_agent_of_cursor_ends_with_the_editor(self):
+        # Beside the editor, not as a program of its own: a stop leaves the
+        # host programs open while a separable one runs.
+        plan = json.loads(VISIBILITY.read_text())["agent_stop_plans"]["cursor"]
+        self.assertEqual(plan["separable"], [])
+        terminal = [entry for entry in plan["host"] if entry["names"] == ["node"]]
+        self.assertEqual(len(terminal), 1)
+        self.assertEqual(set(terminal[0]["platforms"]), self.PLATFORMS)
+        for evidence in ("path_needles", "script_needles"):
+            self.assertEqual(terminal[0][evidence],
+                             ["/cursor-agent/versions/", "/caskroom/cursor-cli/"])
+
+    def test_codex_is_known_by_the_names_of_its_releases(self):
+        # The vendor's releases, and WinGet's package of them, name the
+        # program after the system it is for.
+        entry = json.loads(VISIBILITY.read_text())["agent_stop_plans"]["codex"]["separable"][0]
+        self.assertEqual(
+            set(entry["names"]),
+            {"codex"} | {f"codex-{cpu}-{system}" for cpu in ("aarch64", "x86_64")
+                         for system in ("apple-darwin", "pc-windows-msvc", "unknown-linux-musl")})
+        self.assertEqual(set(entry["platforms"]), self.PLATFORMS)
+
+    def test_on_macos_a_name_alone_is_no_evidence_of_these_agents(self):
+        # Their native programs are in the vendor's package or application.
+        plans = json.loads(VISIBILITY.read_text())["agent_stop_plans"]
+        for agent in ("cline", "hermes", "openclaw", "paseo", "pi"):
+            for entry in plans[agent]["separable"] + plans[agent]["host"]:
+                if "macos" in entry["platforms"] and entry["names"] not in (["hermes agent"], ["pi-coding-agent"]):
+                    self.assertTrue(
+                        entry["path_needles"] or entry["script_needles"] or entry["titles"],
+                        f"{agent}: {entry['names']}")
+
+    def test_the_agent_inside_an_editor_closes_no_editor(self):
+        # The editor extension carries the vendor's packages (@cline/...) and
+        # starts a background program from them: no evidence of the terminal
+        # agent. No program that hosts it is ever stopped for it.
+        plan = json.loads(VISIBILITY.read_text())["agent_stop_plans"]["cline"]
+        self.assertEqual(plan["host"], [])
+        inside = ("/home/u/.vscode/extensions/saoudrizwan.claude-dev-4.1.30/dist/plugin-runtime/"
+                  "node_modules/@cline/core/dist/hub/daemon/entry.js")
+        for entry in plan["separable"]:
+            for needle in entry["path_needles"] + entry["script_needles"]:
+                self.assertNotIn(needle, inside)
+
+    def test_the_desktop_application_of_cline_is_named_in_its_own_folders(self):
+        # The names alone would take any program called like them, the folders
+        # alone whatever else is there: both are asked for, on each system.
+        plan = json.loads(VISIBILITY.read_text())["agent_stop_plans"]["cline"]
+        application = {
+            entry["platforms"][0]: entry for entry in plan["separable"]
+            if "cline-app" in entry["names"]}
+        self.assertEqual(
+            {platform: entry["path_needles"] for platform, entry in application.items()},
+            {"linux": ["/usr/bin/cline-app", "/usr/bin/cline-cli"],
+             "macos": ["/cline.app/contents/macos/"],
+             "windows": ["/appdata/local/cline/"]})
+        for entry in application.values():
+            self.assertEqual(entry["names"], ["cline-app", "cline-cli"])
+            self.assertEqual(len(entry["platforms"]), 1)
+            self.assertFalse(entry["path_excludes"] + entry["script_needles"] + entry["titles"])
 
     def test_accepted_forms(self):
         def measured(data):
@@ -840,9 +966,9 @@ class AgentStopPlans(unittest.TestCase):
             "a shell as a runtime, with its evidence": (
                 entry("hermes", "separable", 1, "names", ["bash"]), "own program name"),
             "a script runtime by its name alone": (
-                entry("hermes", "separable", 0, "names", ["python"]), "without evidence"),
+                entry("cline", "separable", 0, "names", ["python"]), "without evidence"),
             "a script runtime whose evidence is dropped": (
-                entry("hermes", "separable", 1, "script_needles", []), "without evidence"),
+                entry("cline", "separable", 1, "script_needles", []), "without evidence"),
             "a script runtime beside a program": (
                 entry("hermes", "separable", 1, "names", ["python", "hermes-cli"]),
                 "mixes a script runtime"),
@@ -886,7 +1012,8 @@ class AgentStopPlans(unittest.TestCase):
             "an unknown validated platform": (
                 plan("hermes", set_key("validated_platforms", ["ios"])), "validated_platforms"),
             "nothing to measure on a plan not measured": (
-                plan("hermes", set_key("to_measure", [])), "still to measure"),
+                plan("hermes", lambda target: target.update(
+                    validated_platforms=[], to_measure=[])), "still to measure"),
             "nothing to measure on a plan measured in part": (
                 plan("hermes", lambda target: target.update(
                     validated_platforms=["linux"], to_measure=[])), "still to measure"),
@@ -904,6 +1031,860 @@ class AgentStopPlans(unittest.TestCase):
             (path.parent / "cve-detection-params-db.json").unlink()
             result = run_validator(path)
             self.assertNotEqual(result.returncode, 0)
+
+
+class AgentEmbeddedHosts(unittest.TestCase):
+    """`agent_embedded_hosts`: the editors an agent runs inside of are shown,
+    so none of them is a program its stop plan stops."""
+
+    def setUp(self):
+        published = json.loads(VISIBILITY.read_text())
+        self.plans = published["agent_stop_plans"]
+        self.hosts = published["agent_embedded_hosts"]
+
+    def refusal(self, change):
+        value = json.loads(json.dumps(self.hosts))
+        change(value)
+        try:
+            validate_models.validate_agent_embedded_hosts(value, "hosts", self.plans)
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def test_the_published_editors(self):
+        self.assertIsNone(self.refusal(lambda value: None))
+        self.assertEqual(set(self.hosts), {"cline"})
+        code = [editor for editor in self.hosts["cline"] if "code" in editor["names"]]
+        self.assertEqual(len(code), 1)
+        self.assertEqual(code[0]["platforms"], ["linux", "macos", "windows"])
+
+    def test_what_is_refused(self):
+        def field(key, items):
+            return lambda value: value["cline"][0].update({key: items})
+
+        cases = {
+            "an agent without a plan": (
+                lambda value: value.update(other=value["cline"]), "without a stop plan"),
+            "no editor": (lambda value: value.update(cline=[]), "at least one editor"),
+            "a key too many": (
+                lambda value: value["cline"][0].update(titles=[]), "must hold exactly"),
+            "no folder": (field("folders", []), "hosts.cline[0].folders"),
+            "an unknown platform": (field("platforms", ["ios"]), "must name some of"),
+            "a path as a name": (field("names", ["/usr/bin/code"]), "a program's name"),
+            "a program that is stopped": (field("names", ["cline"]), "in the stop plan"),
+            "a folder outside the home": (
+                lambda value: value["cline"][0].update(
+                    platforms=["linux"], folders=["/opt/editor/extensions/tool-*"]),
+                "under the home"),
+            "a folder that is every extension": (
+                field("folders", ["~/.vscode/extensions/*"]), "too short"),
+        }
+        for name, (change, reason) in cases.items():
+            with self.subTest(case=name):
+                self.assertIn(reason, self.refusal(change) or "accepted")
+
+    def test_the_command_refuses_a_file_without_the_list(self):
+        def mutate(data):
+            del data["agent_embedded_hosts"]
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_visibility_copy(directory, mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("agent_embedded_hosts", result.stdout)
+
+
+class AgentStopServices(unittest.TestCase):
+    """`agent_stop_services`: a service is ended with an agent, so every way
+    an entry could name another product's service is refused."""
+
+    def setUp(self):
+        published = json.loads(VISIBILITY.read_text())
+        self.plans = published["agent_stop_plans"]
+        self.services = published["agent_stop_services"]
+
+    def refusal(self, change):
+        value = json.loads(json.dumps(self.services))
+        change(value)
+        try:
+            validate_models.validate_agent_stop_services(value, "services", self.plans)
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def test_the_published_services(self):
+        self.assertIsNone(self.refusal(lambda value: None))
+        self.assertEqual(self.services, {"claude_desktop": [{
+            "platforms": ["windows"],
+            "names": ["CoworkVMService"],
+            "image_needles": ["/windowsapps/claude_"],
+        }]})
+
+    def test_no_service_is_a_valid_list(self):
+        self.assertIsNone(self.refusal(lambda value: value.clear()))
+
+    def test_what_is_refused(self):
+        def field(key, items):
+            return lambda value: value["claude_desktop"][0].update({key: items})
+
+        def another_agent_with_the_service(value):
+            value["paseo"] = [dict(
+                value["claude_desktop"][0], names=["coworkvmservice"],
+                image_needles=["/paseo/paseo-svc.exe"])]
+
+        cases = {
+            "an agent without a plan": (
+                lambda value: value.update(other=value["claude_desktop"]), "without a stop plan"),
+            "no service": (lambda value: value.update(claude_desktop=[]), "at least one service"),
+            "a key too many": (
+                lambda value: value["claude_desktop"][0].update(start=True), "must hold exactly"),
+            "no evidence": (field("image_needles", []), "services.claude_desktop[0].image_needles"),
+            "no name": (field("names", []), "services.claude_desktop[0].names"),
+            "a system without such services": (field("platforms", ["linux"]), "must name some of"),
+            "a path as a name": (field("names", ["C:/cowork-svc.exe"]), "the name of a service"),
+            "every service": (field("names", ["Cowork*"]), "the name of a service"),
+            "a service of ours": (field("names", ["edamame_helper"]), "the name of a service"),
+            "a needle in upper case": (
+                field("image_needles", ["/WindowsApps/Claude_"]), "lower case"),
+            "a needle with a backslash": (
+                field("image_needles", ["\\windowsapps\\claude_"]), "lower case"),
+            "every packaged program": (field("image_needles", ["/windowsapps/"]), "in no place"),
+            "a program of the system": (
+                field("image_needles", ["/windows/system32/"]), "in no place"),
+            "one service, two agents": (another_agent_with_the_service, "both name the service"),
+        }
+        for name, (change, reason) in cases.items():
+            with self.subTest(case=name):
+                self.assertIn(reason, self.refusal(change) or "accepted")
+
+    def test_an_agent_the_clients_have_no_code_for_has_none(self):
+        value = {"newcomer": self.services["claude_desktop"]}
+        plans = {"newcomer": self.plans["claude_desktop"]}
+        with self.assertRaisesRegex(ValueError, "no code for this agent"):
+            validate_models.validate_agent_stop_services(value, "services", plans)
+
+    def test_the_command_refuses_a_file_without_the_list(self):
+        def mutate(data):
+            del data["agent_stop_services"]
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_visibility_copy(directory, mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("agent_stop_services", result.stdout)
+
+
+class AgentQuarantinePlans(unittest.TestCase):
+    """`agent_quarantine_plans`: a plan names the files whose execute
+    permission is taken away, so every way it could name a program that is
+    not the agent's is refused, and the refusal names what is wrong."""
+
+    KEY = "agent_quarantine_plans"
+
+    # The platforms each agent's quarantine was measured on, with real
+    # installs. A client locks nothing on the others, so a change here is a
+    # measurement: this table and the published file move together.
+    VALIDATED = {
+        "claude_code": ["linux", "macos", "windows"],
+        "claude_desktop": ["macos", "windows"],
+        "cline": ["linux", "macos", "windows"],
+        "codex": ["linux", "macos", "windows"],
+        "cursor": ["linux", "macos", "windows"],
+        "hermes": ["linux", "macos", "windows"],
+        "paseo": ["linux", "macos"],
+        "pi": ["linux", "macos"],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.published = json.loads(VISIBILITY.read_text())
+        cls.params = json.loads(PARAMS.read_text())
+
+    def refusal(self, mutate, own=("qtool",)):
+        """What the validator says of the published plans, as measured nowhere,
+        after `mutate`, where the stop plan of pi names the programs `own`
+        without more evidence."""
+        plans = json.loads(json.dumps(self.published[self.KEY]))
+        for plan in plans.values():
+            plan["validated_platforms"] = []
+        mutate(plans)
+        stops = json.loads(json.dumps(self.published["agent_stop_plans"]))
+        stops["pi"]["separable"].append(
+            {"names": list(own), "script_needles": [], "titles": []})
+        try:
+            validate_models.validate_agent_quarantine_plans(plans, self.KEY, self.params, stops)
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def refusal_of_entry(self, **fields):
+        """What it says of one entry of a plan of its own, on Linux."""
+        entry = {"platforms": ["linux"], "paths": [], "commands": [],
+                 "needles": ["/qtool/versions/"], **fields}
+
+        def mutate(plans):
+            plans["pi"]["entries"] = [entry]
+        return self.refusal(mutate)
+
+    def test_the_published_plans_and_folders_validate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_visibility_copy(directory, lambda data: None))
+            self.assertEqual(result.returncode, 0, result.stdout[-2000:])
+
+    def test_the_published_plans_cover_the_agents_that_can_be_stopped(self):
+        plans = self.published[self.KEY]
+        self.assertEqual(set(plans), set(self.published["agent_stop_plans"]))
+        for agent, plan in plans.items():
+            self.assertEqual(plan["validated_platforms"], self.VALIDATED.get(agent, []), agent)
+            self.assertTrue(plan["to_measure"], agent)
+            self.assertIs(plan["lock_images"], True, agent)
+            platforms = {name for entry in plan["entries"] for name in entry["platforms"]}
+            self.assertLessEqual({"linux", "macos"}, platforms, agent)
+            # A platform without an entry is one the notes speak of.
+            if "windows" not in platforms:
+                self.assertTrue(
+                    any("Windows has no entry" in note for note in plan["to_measure"]), agent)
+
+    def test_the_desktop_application_of_cline_is_locked_in_its_own_folders(self):
+        plan = self.published[self.KEY]["cline"]
+        entries = {entry["platforms"][0]: entry for entry in plan["entries"]
+                   if any("cline-app" in path for path in entry["paths"])}
+        self.assertEqual(
+            {platform: entry["needles"] for platform, entry in entries.items()},
+            {"linux": ["/usr/bin/cline-app", "/usr/bin/cline-cli"],
+             "macos": ["/cline.app/contents/macos/"],
+             "windows": ["/appdata/local/cline/"]})
+        for entry in entries.values():
+            self.assertEqual(entry["commands"], [])
+            self.assertEqual({path.rsplit("/", 1)[1].removesuffix(".exe") for path in entry["paths"]},
+                             {"cline-app", "cline-cli"})
+
+    def test_a_file_bun_keeps_twice_is_listed_twice(self):
+        # A file with a name the plan does not know is not locked.
+        for agent, package in (("claude_code", "@anthropic-ai/claude-code"), ("codex", "@openai/codex")):
+            for platform in ("linux", "windows"):
+                paths = [path for entry in self.published[self.KEY][agent]["entries"]
+                         if platform in entry["platforms"] for path in entry["paths"]]
+                for folder in ("global/node_modules/", "cache/"):
+                    self.assertTrue(any(path.startswith(f"~/.bun/install/{folder}{package}")
+                                        for path in paths), f"{agent} {platform} {folder}")
+
+    # Programs of the quarantine plans the stop plan does not name: each is a
+    # script, or starts one, and what runs is the program of another place.
+    STARTERS = {
+        ("codex", "codex.js"), ("cursor", "cursor-agent"), ("cursor", "grok-build"), ("pi", "pi"),
+    }
+
+    def test_every_program_that_is_locked_is_one_the_stop_plan_names(self):
+        # What is locked and never stopped would go on running.
+        used = set()
+        for agent, plan in self.published[self.KEY].items():
+            stop = self.published["agent_stop_plans"][agent]
+            for entry in plan["entries"]:
+                for platform in entry["platforms"]:
+                    names = {name for role in ("separable", "host") for other in stop[role]
+                             if platform in other["platforms"] for name in other["names"]}
+                    for path in entry["paths"] + entry["commands"]:
+                        name = path.rsplit("/", 1)[-1].lower().removesuffix(".exe")
+                        if name in names or "*" in name:
+                            continue
+                        self.assertIn((agent, name), self.STARTERS, f"{agent} {platform}: {path}")
+                        used.add((agent, name))
+        self.assertEqual(used, self.STARTERS)
+
+    def test_the_command_refuses_a_file_without_its_keys_or_with_a_wrong_one(self):
+        def drop(key):
+            def mutate(data):
+                del data[key]
+            return mutate
+
+        def a_runtime(data):
+            data[self.KEY]["pi"]["entries"][0]["commands"] = ["node"]
+
+        def a_relative_folder(data):
+            data["agent_quarantine_command_folders"]["linux"][0] = "bin"
+
+        cases = {
+            "no plans": (drop(self.KEY), self.KEY),
+            "no folders": (drop("agent_quarantine_command_folders"),
+                           "agent_quarantine_command_folders"),
+            "a runtime as a command": (a_runtime, "an agent's own program"),
+            "a folder that is no full path": (a_relative_folder, "must be a full path"),
+        }
+        for name, (mutate, reason) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_visibility_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
+
+    def test_accepted_forms(self):
+        def measured(plans):
+            plans["codex"]["validated_platforms"] = ["linux", "macos", "windows"]
+            plans["codex"]["to_measure"] = []
+
+        def measured_in_part(plans):
+            plans["codex"]["validated_platforms"] = ["windows"]
+
+        def no_images(plans):
+            plans["codex"]["lock_images"] = False
+
+        for name, mutate in {
+            "a plan measured everywhere, with nothing left to measure": measured,
+            "a plan measured on one platform": measured_in_part,
+            "a plan that does not follow the running programs": no_images,
+        }.items():
+            with self.subTest(case=name):
+                self.assertIsNone(self.refusal(mutate))
+        for fields in (
+            {"commands": ["qtool"]},
+            {"commands": ["QTool-agent"]},
+            {"paths": ["~/.local/share/qtool/versions/*"]},
+            {"paths": ["~/a/*/lib/qtool-*/qtool"]},
+            {"paths": ["/opt/QTool/qtool"]},
+            {"platforms": ["macos"], "paths": ["/Applications/QTool.app/Contents/MacOS/QTool"]},
+            {"platforms": ["windows"], "paths": ["C:/Program Files/QTool/QTool.exe"]},
+            {"paths": ["/usr/share/qtool/bin/qtool"], "needles": ["/usr/share/qtool/"]},
+            {"paths": ["/usr/bin/qtool"], "needles": ["/usr/bin/qtool"]},
+            {"paths": ["/usr/local/bin/qtool"]},
+            {"paths": ["/usr/lib/node_modules/qtool/bin/qtool"]},
+        ):
+            with self.subTest(fields=fields):
+                self.assertIsNone(self.refusal_of_entry(**fields))
+
+    def test_refused_plans_name_their_key(self):
+        def plan(agent, **fields):
+            return lambda plans: plans[agent].update(fields)
+
+        def drop_field(plans):
+            del plans["pi"]["to_measure"]
+
+        def drop_entry_field(plans):
+            del plans["pi"]["entries"][0]["commands"]
+
+        def extra_entry_field(plans):
+            plans["pi"]["entries"][0]["names"] = ["pi"]
+
+        def unknown_agent(plans):
+            plans["other"] = json.loads(json.dumps(plans["pi"]))
+
+        cases = {
+            "an agent without a plan": (lambda plans: plans.pop("pi"), "one plan per agent"),
+            "a plan for no agent": (unknown_agent, "one plan per agent"),
+            "a plan without a field": (drop_field, "must hold exactly"),
+            "a plan with a field of its own": (plan("pi", signers=[]), "must hold exactly"),
+            "an entry without a field": (drop_entry_field, "must hold exactly"),
+            "an entry with a field of its own": (extra_entry_field, "must hold exactly"),
+            "a plan that locks nothing": (plan("pi", entries=[]), "at least one entry"),
+            "lock_images that is no flag": (plan("pi", lock_images="no"), "true or false"),
+            "an unknown validated platform": (
+                plan("codex", validated_platforms=["ios"]), "validated_platforms"),
+            "validated where the plan has no entry": (
+                plan("pi", validated_platforms=["windows"]), "validated_platforms"),
+            "nothing to measure on a plan not measured": (
+                plan("codex", to_measure=[]), "still to measure"),
+            "nothing to measure on a plan measured in part": (
+                plan("codex", to_measure=[], validated_platforms=["linux"]), "still to measure"),
+            "an empty note": (plan("pi", to_measure=["  "]), "to_measure"),
+        }
+        for name, (mutate, reason) in cases.items():
+            with self.subTest(case=name):
+                self.assertIn(reason, self.refusal(mutate) or "accepted")
+        with self.assertRaisesRegex(ValueError, "beside this file"):
+            validate_models.validate_agent_quarantine_plans(
+                self.published[self.KEY], self.KEY, None, self.published["agent_stop_plans"])
+
+    def test_an_entry_that_could_name_another_program_is_refused(self):
+        def each(field, reason, items):
+            return [({field: [item]}, reason) for item in items]
+
+        needle = lambda reason, items: [
+            ({"commands": ["qtool"], "needles": ["/qtool/versions/", item]}, reason)
+            for item in items]
+        cases = [
+            ({}, "neither a place nor a command"),
+            ({"commands": ["qtool"], "needles": []}, "must not be empty"),
+            ({"commands": ["qtool"], "platforms": []}, "must not be empty"),
+            ({"commands": ["qtool"], "platforms": ["ios"]}, "platforms"),
+            ({"commands": ["qtool", "qtool"]}, "must not repeat"),
+            ({"commands": [""]}, "empty item"),
+            ({"commands": "qtool"}, "list of strings"),
+        ]
+        # A runtime, a shell, a package manager, a tool of the user's work, a
+        # system or session program, one of ours; a path or a pattern.
+        cases += each("commands", "an agent's own program", [
+            "node", "node22", "Python3.12", "bun", "deno", "ruby", "java-17", "sh", "bash", "zsh",
+            "cmd", "sudo", "tmux", "npm", "npx", "uv", "git", "code", "electron", "systemd",
+            "gnome-shell", "edamame", "edamame_posture", "a", "../qtool", "bin/qtool", "qt*l",
+            "qtool.exe", " qtool", "~qtool",
+        ])
+        cases += each("paths", "a runtime, a shell", [
+            "~/.local/bin/node", "/usr/local/bin/python3", "/opt/x/bash", "~/qtool/node-v22",
+        ])
+        cases += each("paths", "full path", ["qtool", "bin/qtool", "~qtool"])
+        cases += each("paths", "without a step up", [
+            "~/a/../qtool", "/opt//qtool", "/opt/./qtool", "/opt/qtool/", "/opt/a\\qtool", "~/",
+        ])
+        cases += each("paths", "too many wildcards", [
+            "/*/bin/qtool", "~/*/qtool", "/a/*/b/*/c/*/qtool",
+        ])
+        cases += each("paths", "is a Windows path", ["C:/Program Files/QTool/QTool.exe"])
+        cases += each("paths", "EDAMAME", ["/opt/edamame/qtool"])
+        cases += each("paths", "place of the operating system", [
+            "/usr/bin/qtool", "/usr/share/qtool/qtool", "/usr/sbin/qtool", "/bin/qtool",
+            "/etc/qtool/qtool", "/lib/qtool/qtool",
+        ])
+        cases += [
+            ({"platforms": ["windows"], "paths": ["/opt/qtool/qtool"]}, "is no Windows path"),
+            ({"platforms": ["windows"], "paths": ["C:/Windows/System32/qtool.exe"]},
+             "place of the operating system"),
+            ({"platforms": ["macos"], "paths": ["/System/Applications/QTool"]},
+             "place of the operating system"),
+            # A folder of a Linux package is the system's on macOS.
+            ({"platforms": ["macos"], "paths": ["/usr/share/qtool/qtool"],
+              "needles": ["/usr/share/qtool/"]}, "place of the operating system"),
+            # Evidence of one packaged program says nothing of another.
+            ({"paths": ["/usr/bin/qtool-other"], "needles": ["/usr/bin/qtool"]},
+             "place of the operating system"),
+        ]
+        cases += needle("lower case", ["/QTool/", " /qtool/x"])
+        cases += needle("must start with '/'", ["qtool", "qtool/versions/", "/qt*l/", "/a/../qtool/"])
+        cases += needle("many products share", [
+            "/", "/bin/", "/node_modules/", "/node_modules/.bin/", "/versions/", "/versions/1.2.3/",
+            "/applications/", "/contents/macos/", "/app/", "/pi/", "/usr/local/bin/",
+        ])
+        cases += needle("EDAMAME", ["/opt/edamame/"])
+        # What a Linux package installs is named in full.
+        cases += needle("below /usr", [
+            "/usr/share/qtool", "/usr/lib/node/qtool/", "/usr/lib/python3.12/qtool/",
+            "/usr/lib/x86_64-linux-gnu/qtool/", "/usr/lib/systemd/qtool/", "/usr/lib/jvm/qtool/",
+            "/usr/lib/git-core/", "/usr/lib/1.2.3/qtool/", "/usr/lib/bin/qtool/",
+            "/usr/bin/python3", "/usr/bin/bash", "/usr/bin/qtool/", "/usr/bin/qtool/tool",
+            "/usr/sbin/qtool", "/usr/include/qtool/", "/usr/qtool/",
+        ])
+        for fields, reason in cases:
+            with self.subTest(fields=fields):
+                self.assertIn(reason, self.refusal_of_entry(**fields) or "accepted")
+
+    def test_a_program_beside_the_systems_is_named_by_the_agents_stop_plan(self):
+        """In /usr/bin and /usr/local/bin the folder says nothing of whose a
+        file is: only a name the agent's stop plan gives on its own does."""
+        reason = "of /usr/bin or /usr/local/bin"
+
+        def entry(agent, **fields):
+            def mutate(plans):
+                plans[agent]["entries"] = [{
+                    "platforms": ["linux", "macos"], "paths": [], "commands": ["qtool"],
+                    "needles": ["/qtool/versions/"], **fields}]
+            return self.refusal(mutate) or "accepted"
+
+        for needle in ("/usr/bin/qtool", "/usr/local/bin/qtool", "/local/bin/qtool",
+                       "/bin/qtool", "/qtool"):
+            with self.subTest(needle=needle):
+                self.assertEqual(entry("pi", needles=[needle]), "accepted")
+                # The same evidence for an agent whose plan does not name it.
+                self.assertIn(reason, entry("codex", needles=[needle]))
+        for name in ("cat", "dpkg", "mount", "dbus-daemon", "xorg", "qtool-other"):
+            for folder in ("/usr/bin/", "/usr/local/bin/"):
+                with self.subTest(name=name, folder=folder):
+                    self.assertIn(reason, entry("pi", needles=[folder + name]))
+        self.assertIn(reason, entry("pi", paths=["/usr/local/bin/cat"]))
+        self.assertIn(reason, entry("pi", paths=["/usr/local/bin/*"]))
+
+        # What a stop plan names with a script or a title is not the agent's
+        # on its own: OpenClaw's names its runtime that way.
+        openclaw = self.published["agent_stop_plans"]["openclaw"]["separable"]
+        self.assertTrue(any("node" in item["names"] and item["script_needles"]
+                            for item in openclaw))
+        for name in ("node", "bun", "python", "python3"):
+            for folder in ("/usr/bin/", "/usr/local/bin/"):
+                with self.subTest(runtime=name, folder=folder):
+                    self.assertNotEqual(entry("openclaw", needles=[folder + name]), "accepted")
+        own = validate_models.agents_own_names({"host": [], "separable": [
+            {"names": ["one"], "script_needles": [], "titles": []},
+            {"names": ["two"], "script_needles": ["/two/"], "titles": []},
+            {"names": ["three"], "script_needles": [], "titles": ["three"]}]})
+        self.assertEqual(own, {"one"})
+
+    def test_two_agents_never_share_a_program(self):
+        def claim(**fields):
+            entry = {"platforms": ["linux"], "paths": [], "commands": [],
+                     "needles": ["/qtool/versions/"], **fields}
+
+            def mutate(plans):
+                plans["pi"]["entries"] = [entry]
+            return mutate
+
+        def one_place(plans):
+            # A link both would follow: its own path is no evidence.
+            for agent, needle in (("pi", "/qtool/versions/"), ("hermes", "/other-tool/")):
+                plans[agent]["entries"] = [{
+                    "platforms": ["linux"], "paths": ["/opt/links/tool"], "commands": [],
+                    "needles": [needle]}]
+
+        cases = {
+            "one command": claim(commands=["codex"]),
+            "one place": one_place,
+            "a place of another's": claim(paths=["~/.openclaw/bin/openclaw"]),
+            "the same evidence": claim(commands=["qtool"], needles=["/node_modules/openclaw/"]),
+            "evidence inside another's": claim(
+                commands=["qtool"], needles=["/node_modules/openclaw/bin/"]),
+            "a place with another's evidence": claim(
+                paths=["/opt/x/node_modules/openclaw/bin/qtool"]),
+            "a program of another's package": claim(
+                commands=["qtool"], needles=["/usr/share/cursor/bin/"]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name):
+                self.assertIn("two agents never share a program", self.refusal(mutate) or "accepted")
+        # On another platform it is another program.
+        self.assertIsNone(self.refusal(claim(platforms=["windows"], commands=["openclaw"])))
+
+    def test_the_folders_of_the_commands(self):
+        folders = self.published["agent_quarantine_command_folders"]
+
+        def refusal(change):
+            value = json.loads(json.dumps(folders))
+            change(value)
+            try:
+                validate_models.validate_agent_quarantine_command_folders(value, "folders")
+            except ValueError as error:
+                return str(error)
+            return None
+
+        self.assertIsNone(refusal(lambda value: None))
+        cases = {
+            "a platform is missing": (lambda value: value.pop("linux"), "must hold exactly"),
+            "a platform is unknown": (lambda value: value.update(ios=["~/bin"]), "must hold exactly"),
+            "no folder": (lambda value: value.update(linux=[]), "must not be empty"),
+            "a folder twice": (
+                lambda value: value.update(linux=["~/bin", "~/bin"]), "must not repeat"),
+            "a trailing separator": (
+                lambda value: value.update(linux=["~/bin/"]), "an empty folder"),
+            "a Windows folder elsewhere": (
+                lambda value: value.update(linux=["C:/tools"]), "is a Windows path"),
+            "a Unix folder on Windows": (
+                lambda value: value.update(windows=["/usr/bin"]), "is no Windows path"),
+        }
+        for name, (change, reason) in cases.items():
+            with self.subTest(case=name):
+                self.assertIn(reason, refusal(change) or "accepted")
+class PublishedAgents(unittest.TestCase):
+    """An agent the clients have no code for (`agent_install_markers`): it is
+    taken with its names, its places and its plans, and every way it could
+    stop, lock or report something else is refused."""
+
+    # The agents published so. One joins this list in the change that
+    # publishes it, and its stop is measured in a later one (the table
+    # VALIDATED of AgentStopPlans).
+    PUBLISHED = set()
+
+    AGENT = "example_agent"
+    PLATFORMS = ["linux", "macos", "windows"]
+
+    def params(self, data):
+        """What the CVE params hold of the agent."""
+        data["agent_process_names"][self.AGENT] = ["example-agent"]
+        data["agent_code_signers"][self.AGENT] = []
+        data["agent_runtime_switches"][self.AGENT] = []
+        data["agent_interpreter_script_entries"][self.AGENT] = {
+            "interpreters": ["node"], "script_path_fragments": ["node_modules/example-agent/"]}
+
+    def visibility(self, data):
+        """What the agent visibility params hold of it."""
+        data["workspace_attribution"]["agent_labels"][self.AGENT] = "Example Agent"
+        data["agent_install_markers"][self.AGENT] = {
+            "common": [".example-agent/config.json"],
+            "macos": ["Library/Application Support/Example Agent/config.json"],
+            "linux": [".config/example-agent/config.json"],
+            "windows": ["AppData/Roaming/Example Agent/config.json"],
+        }
+        data["agent_stop_plans"][self.AGENT] = {
+            "separable": [{
+                "platforms": self.PLATFORMS, "names": ["example-agent"],
+                "path_needles": ["/.example-agent/bin/", "/node_modules/example-agent/"],
+                "path_excludes": [], "script_needles": [], "titles": [],
+            }, {
+                "platforms": self.PLATFORMS, "names": ["node"],
+                "path_needles": [], "path_excludes": [],
+                "script_needles": ["/node_modules/example-agent/"], "titles": [],
+            }],
+            "host": [], "signers": [], "include_privileged": False,
+            "validated_platforms": [],
+            "to_measure": ["A stop on a real install, on every platform."],
+        }
+
+    def quarantine(self, data, agents):
+        """A quarantine plan for each of `agents` the clients have no code
+        for, in a file that holds these plans: it holds one per agent."""
+        for agent in agents if "agent_quarantine_plans" in data else []:
+            if agent not in data["agent_quarantine_plans"]:
+                name = agent.replace("_", "-")
+                data["agent_quarantine_plans"][agent] = {
+                    "entries": [{
+                        "platforms": self.PLATFORMS, "paths": [f"~/.{name}/bin/{name}"],
+                        "commands": [name], "needles": [f"/.{name}/bin/"]}],
+                    "lock_images": True, "validated_platforms": [],
+                    "to_measure": ["A quarantine of a real install, on every platform."],
+                }
+
+    def run_with(self, change=None, change_params=None):
+        with tempfile.TemporaryDirectory() as directory:
+            def mutate_params(data):
+                self.params(data)
+                if change_params:
+                    change_params(data)
+
+            def mutate(data):
+                self.visibility(data)
+                if change:
+                    change(data)
+                params = json.loads(PARAMS.read_text())
+                mutate_params(params)
+                self.quarantine(data, params["agent_process_names"])
+
+            path = resigned_visibility_copy(directory, mutate)
+            params = resigned_copy(directory, mutate_params)
+            return run_validator(path), run_validator(params)
+
+    def test_the_published_agents(self):
+        self.assertEqual(
+            set(json.loads(VISIBILITY.read_text())["agent_install_markers"]), self.PUBLISHED)
+        self.assertEqual(
+            set(json.loads(PARAMS.read_text())["agent_process_names"]),
+            validate_models.AGENTS_THE_CLIENTS_KNOW | self.PUBLISHED)
+
+    def test_an_agent_nobody_coded_for_is_taken(self):
+        for name, change in {
+            "as it is first published": None,
+            "once its stop is measured": lambda data: data["agent_stop_plans"][self.AGENT].update(
+                validated_platforms=["linux"]),
+            "with markers on one platform only": lambda data: data["agent_install_markers"].update(
+                {self.AGENT: {"common": [], "macos": [".example-agent"], "linux": [], "windows": []}}),
+        }.items():
+            with self.subTest(case=name):
+                visibility, params = self.run_with(change)
+                self.assertEqual(visibility.returncode, 0, visibility.stdout[-1500:])
+                self.assertEqual(params.returncode, 0, params.stdout[-1500:])
+
+    def test_a_marker_is_a_place_of_one_product_below_the_home(self):
+        for marker in [
+            ".example/config.json", ".example", ".config/example/settings.json",
+            "Library/Application Support/Example/config.json",
+            "AppData/Roaming/Example/config.json", ".local/share/example",
+            ".local/share/example/sessions", "Documents-example/state.json",
+        ]:
+            self.assertIsNone(validate_models.agent_marker_problem(marker), marker)
+        for marker, reason in {
+            "": "text", " .example": "outer spaces", 7: "text",
+            "/etc/example": "below the home", "~/.example": "below the home",
+            "~other/.example": "below the home", "C:/Users/me/.example": "below the home",
+            ".example\\config.json": "below the home",
+            "../example": "no '..'", ".example/../../other": "no '..'", "./example": "no '.'",
+            ".example//config.json": "empty name", ".example/": "empty name",
+            ".example/*.json": "wildcard", ".example/config?.json": "wildcard",
+            ".example/\x07": "control character",
+            # A shared directory is on every device.
+            ".config": "names no product", ".local/share": "names no product",
+            ".cache": "names no product", ".npm": "names no product",
+            "Library": "names no product", "Library/Application Support": "names no product",
+            "AppData/Roaming": "names no product", ".vscode/extensions": "names no product",
+            ".agents/skills": "names no product", ".gitconfig": "names no product",
+            ".ssh/config": "names no product",
+            # An ordinary program's.
+            ".config/google-chrome": "names no product",
+            ".config/Code/User/settings.json": "names no product",
+            "Library/Application Support/Slack": "names no product",
+            # What a person keeps.
+            "Documents": "nothing is looked for", "Documents/example/config.json": "nothing is looked for",
+            "Desktop/example": "nothing is looked for", "Downloads/example-installer": "nothing is looked for",
+            # What macOS keeps for each application, or from the cloud.
+            "Library/Containers/com.example.agent/Data/state.json": "nothing is looked for",
+            "Library/Group Containers/example.agent/state.json": "nothing is looked for",
+            "library/CloudStorage/example/state.json": "nothing is looked for",
+            # Another agent's.
+            ".claude/example.json": "another agent", ".cursor": "another agent",
+            ".CODEX/example.json": "another agent",
+            "Library/Application Support/Claude/x-example": "another agent",
+        }.items():
+            problem = validate_models.agent_marker_problem(marker)
+            self.assertIsNotNone(problem, marker)
+            self.assertIn(reason, problem, marker)
+
+    def test_a_place_names_a_product_or_says_nothing(self):
+        for place in [
+            "/.example/", "/example.app/contents/macos/", "/.local/share/example/versions/",
+            "node_modules/@example/cli/", "/node_modules/example-agent/", "/opt/example",
+            "/appdata/local/programs/example/app-", "/google chrome.app/example/",
+        ]:
+            self.assertTrue(validate_models.names_a_product(place), place)
+        for place in [
+            "", "/", "/usr/bin/", "/usr/local/bin/", "/applications/", "/contents/macos/",
+            "/library/application support/", "/program files (x86)/", "/appdata/local/programs/",
+            "node_modules/", "/node_modules/.bin/", "/.config/",
+            "/.nvm/versions/node/v18.2.0/bin/", "/usr/bin/python3.12", "/bin/node",
+            "/homebrew/bin/",
+            # A name the text cuts off may be a shared one.
+            "/usr/l", "ules/bin/", "/program fil", "/applications/google chro",
+            # An ordinary program's own place.
+            "/google chrome.app/contents/macos/", "/slack.app/", "/firefox/firefox",
+            "/visual studio code.app/contents/", "/usr/share/code/", "/1password.app/",
+            "/2.1.4/", "/ab/",
+        ]:
+            self.assertFalse(validate_models.names_a_product(place), place)
+
+    def test_refused_values_say_why(self):
+        agent = self.AGENT
+
+        def markers(**lists):
+            def change(data):
+                data["agent_install_markers"][agent].update(lists)
+            return change
+
+        def named(slug):
+            def change(data):
+                data["agent_install_markers"][slug] = data["agent_install_markers"].pop(agent)
+            return change
+
+        def add(slug, **lists):
+            def change(data):
+                entry = {"common": [], "macos": [], "linux": [], "windows": []}
+                entry.update(lists)
+                data["agent_install_markers"][slug] = entry
+                data["workspace_attribution"]["agent_labels"][slug] = slug
+                data["agent_stop_plans"][slug] = json.loads(
+                    json.dumps(data["agent_stop_plans"][agent]))
+                for item in data["agent_stop_plans"][slug]["separable"]:
+                    item["names"] = [name.replace("example", "other") for name in item["names"]]
+                    for key in ("path_needles", "script_needles"):
+                        item[key] = [text.replace("example", "other") for text in item[key]]
+            return change
+
+        def add_params(slug):
+            def change(data):
+                data["agent_process_names"][slug] = ["other-agent"]
+                data["agent_code_signers"][slug] = []
+                data["agent_runtime_switches"][slug] = []
+                data["agent_interpreter_script_entries"][slug] = {
+                    "interpreters": [], "script_path_fragments": []}
+            return change
+
+        def many(data):
+            for index in range(validate_models.MAX_PUBLISHED_AGENTS):
+                data["agent_install_markers"][f"example_{index}"] = {
+                    "common": [f".example-{index}/x"], "macos": [], "linux": [], "windows": []}
+
+        def stop(index, **fields):
+            def change(data):
+                data["agent_stop_plans"][agent]["separable"][index].update(fields)
+            return change
+
+        def privileged(data):
+            data["agent_stop_plans"][agent]["include_privileged"] = True
+
+        def as_host(data):
+            plan = data["agent_stop_plans"][agent]
+            plan["host"], plan["separable"] = plan["separable"], []
+            plan["host"][0]["path_needles"] = []
+
+        def no_label(data):
+            del data["workspace_attribution"]["agent_labels"][agent]
+
+        def no_list(data):
+            del data["agent_install_markers"][agent]["linux"]
+
+        def browser_params(data):
+            data["agent_process_names"][agent] = ["example-agent", "firefox"]
+
+        cases = {
+            "no key": (lambda data: data.pop("agent_install_markers"), None, "agent_install_markers"),
+            "a list in place of the agents": (
+                lambda data: data.update(agent_install_markers=[]), None, "must be an object"),
+            "more agents than a client takes": (many, None, "16 at most"),
+            "a name that is no agent type": (named("Example"), None, "an agent type is"),
+            "a type with a dash": (named("example-agent"), None, "an agent type is"),
+            "the device itself": (named("host"), None, "an agent type is"),
+            "an agent the clients know": (named("cursor"), None, "the clients have code"),
+            "an agent without programs": (named("other_agent"), None, "agent_process_names"),
+            "no name to show": (no_label, None, "agent_labels"),
+            "a platform left out": (no_list, None, "must hold exactly"),
+            "a text in place of a list": (markers(linux=".example"), None, "must be a list"),
+            "no marker at all": (
+                markers(common=[], macos=[], linux=[], windows=[]), None, "at least one marker"),
+            "too many markers": (
+                markers(linux=[f".example/{i}" for i in range(9)]), None, "8 markers at most"),
+            "a marker twice": (
+                markers(linux=[".example-agent/config.json"]), None, "a marker twice on linux"),
+            "a shared directory": (markers(linux=[".config"]), None, "names no product"),
+            "an absolute path": (markers(linux=["/etc/example"]), None, "below the home"),
+            "one marker for two agents": (
+                add("other_agent", linux=[".config/Example-Agent/config.json"]),
+                add_params("other_agent"), "too ("),
+            "a marker above another agent's": (
+                add("other_agent", common=[".example-agent"]),
+                add_params("other_agent"), "too ("),
+            "a stop by name alone": (stop(0, path_needles=[]), None, "asks for no evidence"),
+            "a host by name alone": (as_host, None, "asks for no evidence"),
+            "a stop of what runs from a shared directory": (
+                stop(0, path_needles=["/.example-agent/bin/", "/usr/local/bin/"]), None,
+                "'/usr/local/bin/' names no product"),
+            "a stop of every script": (
+                stop(1, script_needles=["/node_modules/"]), None, "names no product"),
+            "a stop by a runtime's tool as the title": (
+                stop(1, script_needles=[], titles=["npm"]), None, "names no product"),
+            "a stop of a browser": (
+                stop(0, names=["google chrome"]), None, "a program of everyday use"),
+            "a stop of a browser's helper": (
+                stop(0, names=["google chrome helper (renderer)"]), None,
+                "a program of everyday use"),
+            "a stop of a password manager": (
+                stop(0, names=["example-agent", "1password"]), None, "a program of everyday use"),
+            "a stop of what guards the device": (
+                stop(0, names=["falcond"]), None, "a program of everyday use"),
+            "a stop of a system account's process": (
+                privileged, None, "include_privileged' must be false"),
+            "a browser among its process names": (
+                None, browser_params, "a program of everyday use"),
+        }
+        for name, (change, change_params, reason) in cases.items():
+            with self.subTest(case=name):
+                result, _ = self.run_with(change, change_params)
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
+
+    def test_a_quarantine_locks_no_ordinary_program(self):
+        def problem(agents=(self.AGENT, "cursor"), **fields):
+            entry = {"platforms": self.PLATFORMS, "paths": ["~/.example-agent/bin/example-agent"],
+                     "commands": ["example-agent"], "needles": ["/.example-agent/"]}
+            entry.update(fields)
+            plans = {agent: {"entries": [json.loads(json.dumps(entry))]} for agent in agents}
+            data = {"agent_stop_plans": {}, "agent_quarantine_plans": plans}
+            try:
+                validate_models.validate_plans_of_published_agents(data, {})
+            except ValueError as refusal:
+                self.assertIn(f"agent_quarantine_plans.{self.AGENT}.entries[0]", str(refusal))
+                return str(refusal)
+            return None
+
+        self.assertIsNone(problem())
+        for fields, reason in [
+            ({"needles": []}, "asks for no evidence"),
+            ({"needles": ["/.example-agent/", "/usr/bin/"]}, "names no product"),
+            ({"needles": ["/google chrome.app/"]}, "names no product"),
+            ({"commands": ["example-agent", "code"]}, "'code' is a program of everyday use"),
+            ({"commands": ["Slack.exe"]}, "'slack' is a program of everyday use"),
+            ({"paths": ["/usr/bin/firefox"]}, "'firefox' is a program of everyday use"),
+            ({"paths": ["~\\AppData\\Local\\Slack\\slack.exe"]}, "'slack' is a program"),
+        ]:
+            with self.subTest(fields=fields):
+                self.assertIn(reason, problem(**fields) or "")
+                # The plan of an agent the clients know is not held to this.
+                self.assertIsNone(problem(agents=["cursor"], **fields))
+
+    def test_an_agent_the_clients_know_is_held_to_what_it_was(self):
+        # Its entries may name a program by its name alone, and its plan
+        # may take an administrator's process: both stay valid.
+        def privileged(data):
+            data["agent_stop_plans"]["openclaw"]["include_privileged"] = True
+        result, _ = self.run_with(privileged)
+        self.assertEqual(result.returncode, 0, result.stdout[-1500:])
 
 
 class CredentialOpenFiles(unittest.TestCase):

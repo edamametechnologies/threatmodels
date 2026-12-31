@@ -47,7 +47,7 @@ EDAMAME envoie aussi un enregistrement de notification à votre compte EDAMAME P
 * Lorsque l'application vérifie votre offre Portal : le nom d'hôte de cet ordinateur et le type de son système d'exploitation. Sauf si vous avez renommé l'appareil dans le Portal, le nom d'hôte devient son nom dans votre compte Portal
 
 **Comment EDAMAME traite et conserve ces données**
-* Les requêtes sont analysées par Microsoft Azure OpenAI Service, pour le compte d'EDAMAME. Vos identifiants de compte et d'appareil ne lui sont pas transmis
+* Les requêtes sont analysées pour le compte d'EDAMAME par le modèle Claude d'Anthropic sur Amazon Bedrock, un service d'Amazon Web Services, dans l'Union européenne. Vos identifiants de compte et d'appareil ne lui sont pas transmis
 * EDAMAME stocke chaque requête et sa réponse, avec vos identifiants de compte et d'appareil, afin qu'une requête répétée de votre compte ne soit pas analysée deux fois. Ces entrées sont programmées pour expirer 12 heures après leur écriture
 * Les enregistrements de notification sont programmés pour expirer 1 jour après leur envoi. Une entrée de l'historique des constats du Portal est programmée pour expirer 90 jours après que cet appareil a signalé les mêmes constats pour la dernière fois
 * EDAMAME enregistre la consommation de jetons par compte et par appareil pour appliquer les limites de votre offre. Il examine aussi cette consommation dans des rapports internes qui nomment les comptes par leur adresse email. Avec l'offre gratuite, lorsque votre compte a utilisé 80 % de ses jetons du mois, EDAMAME transmet votre adresse email à son prestataire de prospection par email, Apollo.io, pour vous envoyer des offres de réduction
