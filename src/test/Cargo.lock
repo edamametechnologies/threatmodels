@@ -911,7 +911,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 [[package]]
 name = "edamame_backend"
 version = "0.3.5"
-source = "git+https://github.com/edamametechnologies/edamame_backend?branch=main#2c37d8d6a801583e378e77cd514a54b958370fbd"
+source = "git+https://github.com/edamametechnologies/edamame_backend?branch=main#5f41ec4cef1ce08657e6c531d0ec6ebaaceb069e"
 dependencies = [
  "anyhow",
  "blake3",
@@ -925,8 +925,8 @@ dependencies = [
 
 [[package]]
 name = "edamame_foundation"
-version = "2.4.0"
-source = "git+https://github.com/edamametechnologies/edamame_foundation?branch=main#37a4779b2b7b8af9f7eb8c7aadf36f1a166f0f8a"
+version = "2.4.2"
+source = "git+https://github.com/edamametechnologies/edamame_foundation?branch=main#636f23b84103107268939b96bdbfeb12387fa2fe"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1095,7 +1095,7 @@ dependencies = [
 [[package]]
 name = "extended-isolation-forest"
 version = "0.2.3"
-source = "git+https://github.com/edamametechnologies/extended-isolation-forest?branch=main#dd5479bc18807ecbb6a5dd00aea7c2e3c52bf3c8"
+source = "git+https://github.com/edamametechnologies/extended-isolation-forest?branch=main#7ba2c553423aa81b6365f64e9fc6276bfb004a01"
 dependencies = [
  "num-traits",
  "rand 0.8.8",
@@ -1157,8 +1157,8 @@ dependencies = [
 
 [[package]]
 name = "flodbadd"
-version = "2.4.0"
-source = "git+https://github.com/edamametechnologies/flodbadd?branch=main#ec41e3fda49cfb4bac34fdd79ca939c9bdfa262e"
+version = "2.4.2"
+source = "git+https://github.com/edamametechnologies/flodbadd?branch=main#7d01e73d2ff4475efe4468cc1fe2d52d304800b5"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4022,7 +4022,7 @@ dependencies = [
 [[package]]
 name = "threatmodels_rs"
 version = "0.1.1"
-source = "git+https://github.com/edamametechnologies/threatmodels-rs?branch=main#138c03b019a761627686a44cc7155e3d28029b63"
+source = "git+https://github.com/edamametechnologies/threatmodels-rs?branch=main#1fe201dd3f5e6243fa382e96f9a38089ca81b27c"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4379,7 +4379,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 [[package]]
 name = "undeadlock"
 version = "1.2.0"
-source = "git+https://github.com/edamametechnologies/undeadlock?branch=main#fc72138dfe73d5a3d6ca78dfc24711f7a8f3bb07"
+source = "git+https://github.com/edamametechnologies/undeadlock?branch=main#cbac53b0dae6bff0d12e0aead9b05428c801c77d"
 dependencies = [
  "dashmap",
  "tokio",
