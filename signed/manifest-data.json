@@ -35,15 +35,15 @@
     "consent/vulnerability-feedback-EN.md": "1700ecf8def48968a1f868f40170fc47195280f59ff575e06bd83fadf07d129e",
     "consent/vulnerability-feedback-FR.md": "fdc3d6a7f2bcf8546afab915436507ce147df57a07b56ba2b133e16a14d39dbb",
     "cve-detection-params-db.json": "233781459021580b7c7e46125b5b5d5aca6c91894cd8fd053764e8dfe6c23a4e",
-    "lanscan-port-vulns-db.json": "b705baa638292429b9f3187510349077f23150cf4f4e269190e2d1b1768c4706",
+    "lanscan-port-vulns-db.json": "62d26fc050144b0189306d6cc89c58a713b5d95e11bdf7d4f18f96f8edf52f74",
     "lanscan-profiles-db.json": "b4f73dfb2e0381e9a894e24e42c8c552904deb0ce33cfff4ef08fbb5c3b1e301",
-    "lanscan-vendor-vulns-db.json": "100e43da51098d35c83cd1a4276643de71c0137e200180747a24663d23e4b93a",
+    "lanscan-vendor-vulns-db.json": "436eb9032ab38274e57fd5bce87b99a4f57bfa37f1a0e4a4a8bfc717305c7698",
     "sensitive-paths-db.json": "685ab9ac139571fab0c199f5174e49afae48ef2251458475619cca3b068d031b",
     "shared-infrastructure-db.json": "e072c30414d05e8432d8c8567994e9f1da66555decbc52fda9da436a63f19c67",
     "whitelists-db.json": "6b6db913a959c5bc23373ba8b577c31ec7bdf7387177ec04b2ee0c916f675779"
   },
   "format": 1,
-  "issued_at": "2027-01-01T10:24:26Z",
+  "issued_at": "2027-01-01T10:49:40Z",
   "scope": "data",
-  "sequence": 1798799066
+  "sequence": 1798800580
 }
