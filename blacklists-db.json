@@ -1,7 +1,7 @@
 {
   "blacklists": [
     {
-      "description": "Networks run by spammers and cybercriminals, from The Spamhaus Project's DROP list (Spamhaus DROP List 2026/12/27 - (c) 2026 The Spamhaus Project SLU, https://www.spamhaus.org/drop/), and address ranges reserved by IANA that no public host uses. EDAMAME merges the ranges and removes a few (src/iplists/blacklist-exclusions.json). Not FireHOL's list: only the name is kept, for continuity.",
+      "description": "Networks run by spammers and cybercriminals, from The Spamhaus Project's DROP list (Spamhaus DROP List 2026/12/28 - (c) 2026 The Spamhaus Project SLU, https://www.spamhaus.org/drop/), and address ranges reserved by IANA that no public host uses. EDAMAME merges the ranges and removes a few (src/iplists/blacklist-exclusions.json). Not FireHOL's list: only the name is kept, for continuity.",
       "ip_ranges": [
         "1.10.16.0/20",
         "1.19.0.0/16",
@@ -1637,11 +1637,11 @@
         "223.169.0.0/16",
         "223.254.0.0/16"
       ],
-      "last_updated": "2026-12-31",
+      "last_updated": "2027-01-01",
       "name": "firehol_level1",
       "source_url": "https://www.spamhaus.org/drop/drop_v4.json"
     }
   ],
-  "date": "December 31st 2026",
-  "signature": "898f9ab30ead7d53a9e8b1e08954441a2b2c13f9d1d301b7deb1a4fd298183a7"
+  "date": "January 1st 2027",
+  "signature": "4e4b33c6d2db5c4be084ee353945f4e638c426cc96d31adef7a14f20936ebd51"
 }
