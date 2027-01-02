@@ -25,6 +25,7 @@ import importlib.util
 import ipaddress
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -237,6 +238,80 @@ class ValidatorCommand(unittest.TestCase):
                 self.assertIn(reason, result.stdout, name)
 
 
+class Repeats(unittest.TestCase):
+    """A key given twice, a text twice in a list, two checks of one name."""
+
+    def refused(self, mutate):
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_copy(directory, mutate))
+            self.assertNotEqual(result.returncode, 0)
+            return result.stdout
+
+    def test_every_list_of_the_destination_history_is_read(self):
+        def twice(key):
+            def mutate(data):
+                data["destination_history"][key].append(data["destination_history"][key][0])
+            return mutate
+
+        for key in ("rpc_provider_suffixes", "browser_process_names", "browser_process_name_prefixes",
+                    "standing_refused_program_prefixes", "registrable_domain_second_level_labels"):
+            with self.subTest(key=key):
+                self.assertIn(f"destination_history['{key}'] has duplicates", self.refused(twice(key)))
+
+    def test_the_classes_of_the_credential_destinations_are_read(self):
+        def mutate(data):
+            classes = data["credential_destinations"]["classes"]
+            classes.append(classes[0])
+        self.assertIn("credential_destinations['classes'] has duplicates", self.refused(mutate))
+
+    def test_a_list_inside_a_list_of_objects_is_named_with_its_place(self):
+        def mutate(data):
+            markers = data["secret_content_signatures"][1]["requires_any_of"]
+            markers += ["same", "same"]
+        self.assertIn("'secret_content_signatures[1].requires_any_of' lists twice: ['same']", self.refused(mutate))
+
+    def read(self, name, text):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / name
+            path.write_text(text)
+            return validate_models.refuse_repeats(str(path))
+
+    def test_a_key_given_twice_is_refused_in_every_file(self):
+        for name in ("whitelists-db.json", "blacklists-db.json", "threatmodel-Linux.json"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Key given twice.*ports"):
+                self.read(name, '{"a": [{"ports": [1], "ports": [2]}]}')
+
+    def test_a_generated_list_may_repeat_and_another_may_not(self):
+        text = '{"a": ["x", "y", "x"]}'
+        self.assertIsNone(self.read("blacklists-db.json", text))
+        self.assertIsNone(self.read("lanscan-vendor-vulns-db.json", text))
+        with self.assertRaisesRegex(ValueError, r"'a' lists twice: \['x'\]"):
+            self.read("whitelists-db.json", text)
+
+    def test_an_object_given_twice_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "'a' lists twice"):
+            self.read("whitelists-db.json", '{"a": [{"x": 1, "y": 2}, {"y": 2, "x": 1}]}')
+        self.assertIsNone(self.read("whitelists-db.json", '{"a": [{"x": 1}, {"x": 2}]}'))
+
+    def test_numbers_may_repeat(self):
+        self.assertIsNone(self.read("cve-detection-params-db.json", '{"weights": [1, 1, 2]}'))
+
+    def test_two_checks_of_one_name_are_refused(self):
+        model = json.loads((ROOT / "threatmodel-Linux.json").read_text())
+        model["metrics"].append(dict(model["metrics"][0], severity=1))
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "threatmodel-Linux.json"
+            path.write_text(json.dumps(model))
+            result = run_validator(path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"Two checks have the name ['{model['metrics'][0]['name']}']", result.stdout)
+
+    def test_the_published_files_repeat_nothing(self):
+        for path in sorted([*ROOT.glob("*-db.json"), *ROOT.glob("threatmodel-*.json")]):
+            with self.subTest(path=path.name):
+                self.assertIsNone(validate_models.refuse_repeats(str(path)))
+
+
 class CiRunnerJobHostKeys(unittest.TestCase):
     """The runner process whose descendants are the job: never empty, and
     every entry a runner process the relief list names."""
@@ -369,6 +444,319 @@ class ModelDependentBusWeights(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout[-2000:])
 
 
+class EvidenceScoreBands(unittest.TestCase):
+    """What a score is worth as a grade: the bands rise, and none is empty."""
+
+    def test_bands_out_of_order_or_range_fail(self):
+        def edit(changes):
+            def mutate(data):
+                data["evidence_score_bands"].update(changes)
+            return mutate
+
+        for changes, message in (
+            ({"high_from": 0.05}, "must rise"),
+            ({"kept_from": 0.0}, "must rise"),
+            ({"critical_from": 1.5}, "must rise"),
+            ({"critical_min_attack_weight": -1.0}, "critical_min_attack_weight"),
+            ({"kept_from": True}, "must be a number"),
+            ({"medium_from": 0.2}, "medium_from"),
+        ):
+            with self.subTest(changes=changes), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, edit(changes)))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stdout)
+
+
+class MatchTexts(unittest.TestCase):
+    """The names and path shapes a client compares as they are: an empty one
+    would match every path, one with a capital letter none."""
+
+    def test_a_text_that_matches_everything_or_nothing_fails(self):
+        def edit(value, *keys):
+            def mutate(data):
+                for key in keys[:-1]:
+                    data = data[key]
+                data[keys[-1]] = value
+            return mutate
+
+        for mutate, message in (
+            (edit("", "path_shapes", "jvm_perfdata_directory_marker"), "empty or padded"),
+            (edit([""], "path_shapes", "ssh_public_trust_store_segments"), "empty or padded"),
+            (edit([], "path_shapes", "profile_layout_tokens"), "must be non-empty"),
+            (edit(["/Usr/Bin/"], "divergence_process_places", "trusted_tool_prefixes"), "lower-case"),
+            (edit(["c:\\windows\\"], "divergence_process_places", "trusted_tool_prefixes"),
+             "'/' separators"),
+            (edit(["a", "a"], "credential_helper_platform_shapes", "linux", "names"), "duplicate"),
+            (edit({}, "credential_helper_platform_shapes", "linux"), "must have the keys"),
+        ):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, message)
+                self.assertIn(message, result.stdout, message)
+
+    def test_a_harness_scope_and_an_instruction_folder_are_known_words(self):
+        def edit(value, *keys):
+            def mutate(data):
+                for key in keys[:-1]:
+                    data = data[key]
+                data[keys[-1]] = value
+            return mutate
+
+        for mutate, message in (
+            (edit(["everything"], "agent_harness_confinement_scopes", "srt"), "out of"),
+            (edit({}, "agent_harness_confinement_scopes"), "one entry per harness"),
+            (edit({"cursor": "cursor"}, "observed_instruction_paths", "config_directories"),
+             "dot folder"),
+            (edit([], "observed_instruction_paths", "instruction_subdirectories"), "folder names"),
+        ):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_visibility_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, message)
+                self.assertIn(message, result.stdout, message)
+
+
+class ClaimedDataRoots(unittest.TestCase):
+    """A data root is claimed once, in one of the two lists: a path inside
+    two claims is owned by nobody."""
+
+    def test_the_browser_channels_claim_no_root_twice(self):
+        def add(root):
+            def mutate(data):
+                data["claimed_browser_channel_roots"].append(root)
+            return mutate
+
+        for mutate, message in (
+            (add({"pattern": "/library/application support/google/chrome/", "owners": ["x"]}),
+             "claim the same directory"),
+            (add({"pattern": "/library/application support/vivaldi/default/", "owners": ["x"]}),
+             "claim the same directory"),
+            (add({"pattern": "/library/application support/example/", "owners": []}),
+             "non-empty list of strings"),
+        ):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, message)
+                self.assertIn(message, result.stdout, message)
+
+
+class NetworkOwnerNumbers(unittest.TestCase):
+    """Every owner name a published list matches a network by has its AS
+    numbers: a client that reads them compares no text."""
+
+    def test_every_agent_provider_network_has_its_numbers(self):
+        numbers = json.loads(PARAMS.read_text())["network_owner_numbers"]
+        visibility = (ROOT / "agent-visibility-params-db.json").read_text()
+        named = {name.lower() for name in re.findall(r'"asn:([^"]+)"', visibility)}
+        self.assertTrue(named)
+        for name in sorted(named):
+            with self.subTest(name=name):
+                self.assertTrue(numbers.get(name))
+
+    def test_a_name_without_numbers_or_a_wrong_number_fails(self):
+        def drop(data):
+            del data["network_owner_numbers"]["amazon"]
+
+        def edit(name, value):
+            def mutate(data):
+                data["network_owner_numbers"][name] = value
+            return mutate
+
+        for mutate, message in (
+            (drop, "no entry for 'Amazon'"),
+            (edit("Amazon", [16509]), "lowercase"),
+            (edit("amazon", [16509, 14618]), "ascending"),
+            (edit("amazon", ["16509"]), "not an AS number"),
+            (edit("amazon", 16509), "must be a list"),
+        ):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stdout)
+
+
+class CredentialDocumentSuffixes(unittest.TestCase):
+    """The endings credential documents share with a write's by-products."""
+
+    def test_an_ending_that_is_no_document_fails(self):
+        for entry in (".tmp", ".pem"):
+            def add(data, entry=entry):
+                data["credential_document_suffixes"].append(entry)
+
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, add))
+                self.assertNotEqual(result.returncode, 0, entry)
+                self.assertIn("credential_document_suffixes", result.stdout, entry)
+
+
+class PlatformServiceVendorEgress(unittest.TestCase):
+    """A system service that talks to Apple only is graded MEDIUM: its lists
+    hold Apple's own services, never a host where anybody can publish."""
+
+    def test_what_others_can_reach_or_run_fails(self):
+        def edit(key, value):
+            def mutate(data):
+                data["platform_service_vendor_egress"][key] = value
+            return mutate
+
+        def add(key, value):
+            def mutate(data):
+                data["platform_service_vendor_egress"][key].append(value)
+            return mutate
+
+        def drop(key, value):
+            def mutate(data):
+                data["platform_service_vendor_egress"][key].remove(value)
+            return mutate
+
+        cases = {
+            "a carrier's network": (add("as_numbers", 13335), "as_numbers"),
+            "no network": (edit("as_numbers", []), "as_numbers"),
+            "a public link": (add("hosts", "cvws.apple-dns.net"), "anybody"),
+            "a shared album": (add("hosts", "sharedstreams.fe2.apple-dns.net"), "anybody"),
+            "a relay": (add("hosts", "mask.apple-dns.net"), "anybody"),
+            "app hosting": (add("hosts", "testflight.fe2.apple-dns.net"), "anybody"),
+            "a whole zone": (add("hosts", ".apple-dns.net"), "whole name"),
+            "another company's zone": (add("hosts", "api.example.net"), "whole name"),
+            "a developer's container without a bound":
+                (add("hosts", "api.apple-cloudkit.fe2.apple-dns.net"), "bounded_hosts"),
+            "a public link behind a bound": (add("bounded_hosts", "cvws.apple-dns.net"), "anybody"),
+            "no bound": (edit("bounded_max_outbound_bytes", 0), "bounded_max_outbound_bytes"),
+            "a keychain's size": (edit("bounded_max_outbound_bytes", 800000), "bounded_max_outbound_bytes"),
+            "the transfer agent": (drop("carrier_programs", "nsurlsessiond"), "carrier_programs"),
+            "a program's path": (add("carrier_programs", "/usr/libexec/xpcproxy"), "carrier_programs"),
+            "another store": (add("store_markers", "/.ssh/"), "store_markers"),
+            "every keychain": (add("rewrite_markers", "/library/keychains/"), "rewrite_markers"),
+            "a folder outside the system": (add("writable_roots", "/users/"), "writable_roots"),
+            "the system itself": (add("writable_roots", "/usr/libexec/"), "writable_roots"),
+        }
+        for name, (mutate, field) in cases.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("platform_service_vendor_egress", result.stdout, name)
+                self.assertIn(field, result.stdout, name)
+
+
+class GitHostSshSignIn(unittest.TestCase):
+    """The sign-in to a Git host is graded LOW: its lists hold a plain
+    connection only."""
+
+    def test_what_is_more_than_a_sign_in_fails(self):
+        def edit(key, value):
+            def mutate(data):
+                data["git_host_ssh_sign_in"][key] = value
+            return mutate
+
+        def add(key, value):
+            def mutate(data):
+                data["git_host_ssh_sign_in"][key].append(value)
+            return mutate
+
+        def host(key, value):
+            def mutate(data):
+                data["git_host_ssh_sign_in"]["hosts"][0][key] = value
+            return mutate
+
+        def shared_host(addresses):
+            def mutate(data):
+                shared = next(h for h in data["git_host_ssh_sign_in"]["hosts"] if h["shared_network"])
+                shared["addresses"] = addresses
+            return mutate
+
+        cases = {
+            "a command": (add("config_keys", "remotecommand"), "config_keys"),
+            "a proxy": (add("config_keys", "proxyjump"), "config_keys"),
+            "a shared connection": (add("config_keys", "controlpath"), "config_keys"),
+            "another host": (add("config_keys", "hostname"), "config_keys"),
+            "the user's agent": (add("config_keys", "forwardagent"), "config_keys"),
+            "a tunnel": (add("value_options", "D"), "value_options"),
+            "another configuration file": (add("value_options", "F"), "value_options"),
+            "agent forwarding": (add("flag_options", "A"), "flag_options"),
+            "no command, a tunnel only": (add("flag_options", "N"), "flag_options"),
+            "a client anywhere": (edit("admin_root_clients", ["ssh.exe"]), "admin_root_clients"),
+            "no client": (edit("admin_root_clients", []), "admin_root_clients"),
+            "a host without a network": (host("as_numbers", []), "as_numbers"),
+            "a host without a port": (host("ports", []), "ports"),
+            "a host that is a suffix": (host("name", ".github.com"), "name"),
+            "an answer that is a suffix": (host("answer_names", [".example.net"]), "host name"),
+            "a carrier's network as the host's own": (host("as_numbers", [36459, 13335]), "shared_network"),
+            "a network nobody described": (host("shared_network", None), "shared_network"),
+            "a shared network without the host's addresses": (shared_host([]), "addresses"),
+            "a cloud's block as the host's own": (shared_host(["172.64.0.0/13"]), "addresses"),
+            "a name for an address": (shared_host(["gitlab.com"]), "addresses"),
+            "more than a sign-in sends": (edit("max_outbound_bytes", 100000), "max_outbound_bytes"),
+            "no bound": (edit("max_outbound_bytes", 0), "max_outbound_bytes"),
+        }
+        for name, (mutate, expected) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(expected, result.stdout, name)
+
+
+class TempWriteTools(unittest.TestCase):
+    """The tools that write what they were handed are named by their file name;
+    a program by its ending."""
+
+    def test_what_names_no_tool_fails(self):
+        def add(key, value):
+            def mutate(data):
+                data["temp_write_tools"][key].append(value)
+            return mutate
+
+        def empty(key):
+            def mutate(data):
+                data["temp_write_tools"][key] = []
+            return mutate
+
+        cases = {
+            "a path": (add("copying_tools", "usr/bin/cat"), "copying_tools"),
+            "an image name": (add("copying_tools", "cat.exe"), "copying_tools"),
+            "a script runtime": (add("copying_tools", "bash"), "copying_tools"),
+            "a downloader by path": (add("system_downloaders", "system32/curl"), "system_downloaders"),
+            "an ending without its dot": (add("program_extensions", "exe"), "program_extensions"),
+            "no tool": (empty("copying_tools"), "copying_tools"),
+            "no downloader": (empty("system_downloaders"), "system_downloaders"),
+            "no ending": (empty("program_extensions"), "program_extensions"),
+        }
+        for name, (mutate, expected) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(expected, result.stdout, name)
+
+
+class ProjectInstructionHosts(unittest.TestCase):
+    """What a project's instructions may widen is bounded, and a line that
+    forbids a host never permits it."""
+
+    def test_a_reading_without_its_bounds_fails(self):
+        def put(key, value):
+            def mutate(data):
+                data["project_instruction_hosts"][key] = value
+            return mutate
+
+        def drop_word(word):
+            def mutate(data):
+                data["project_instruction_hosts"]["negation_words"].remove(word)
+            return mutate
+
+        cases = {
+            "a switch that is no boolean": (put("enabled", "yes"), "enabled"),
+            "no bound on the hosts": (put("max_hosts", 0), "max_hosts"),
+            "an upload of any size": (put("max_outbound_bytes", 1 << 30), "max_outbound_bytes"),
+            "never": (drop_word("never"), "negation_words"),
+            "not": (drop_word("not"), "negation_words"),
+            "a scheme without a port": (put("scheme_ports", {"https": 0}), "scheme_ports"),
+            "no scheme": (put("scheme_ports", {}), "scheme_ports"),
+        }
+        for name, (mutate, expected) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(expected, result.stdout, name)
+
+
 class WixBurnLayoutKeys(unittest.TestCase):
     """The layout keys the WiX Burn layout grade reads: the folder's name
     wrapping, the engine directories, the executable extensions."""
@@ -386,6 +774,24 @@ class WixBurnLayoutKeys(unittest.TestCase):
                 else:
                     self.assertNotEqual(result.returncode, 0, age)
                     self.assertIn("parent_fetch_max_age_secs", result.stdout, age)
+
+    def test_the_parent_fetch_margin_is_a_quarter_of_a_second_at_least(self):
+        # FP-WIN-56 (2.4.3): 250 ms, the published value, is the smallest
+        # margin a publication may carry and 2 s the largest.
+        for margin, accepted in ((250, True), (2000, True), (249, False), (0, False), (2001, False), (250.0, False), (True, False)):
+            def mutate(data, margin=margin):
+                data["wix_burn_layout"]["parent_fetch_start_margin_ms"] = margin
+            with self.subTest(margin=margin), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                if accepted:
+                    self.assertEqual(result.returncode, 0, result.stdout[-2000:])
+                else:
+                    self.assertNotEqual(result.returncode, 0, margin)
+                    self.assertIn("parent_fetch_start_margin_ms", result.stdout, margin)
+
+    def test_the_published_parent_fetch_margin(self):
+        data = json.loads(PARAMS.read_text())
+        self.assertEqual(data["wix_burn_layout"]["parent_fetch_start_margin_ms"], 250)
 
     def test_the_engine_copy_patch_bound_is_a_few_dozen_bytes(self):
         # FP-WIN-58 (2.4.0): 64 is the largest count a publication may carry
@@ -448,6 +854,7 @@ class WixBurnLayoutKeys(unittest.TestCase):
             "a parent fetch age of hours": (burn("parent_fetch_max_age_secs", 7200), "parent_fetch_max_age_secs"),
             "a parent fetch age over ten minutes": (burn("parent_fetch_max_age_secs", 601), "between 1 and 600"),
             "a parent fetch age not an integer": (burn("parent_fetch_max_age_secs", True), "parent_fetch_max_age_secs"),
+            "no parent fetch margin": (drop("parent_fetch_start_margin_ms"), "wix_burn_layout"),
             "no engine copy patch bound": (drop("engine_copy_max_patched_bytes"), "wix_burn_layout"),
             "no os_program_roots": (drop("os_program_roots"), "wix_burn_layout"),
             "empty os_program_roots": (burn("os_program_roots", []), "os_program_roots"),
@@ -681,6 +1088,25 @@ class AgentIdentityPaths(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, agent)
                 self.assertIn(agent, result.stdout, agent)
 
+    def test_an_account_endpoint_is_exact_and_declared(self):
+        def edit(agent, value):
+            def mutate(data):
+                data["agent_account_model_endpoints"][agent] = value
+            return mutate
+
+        for mutate, message in (
+            (edit("codex", ["chatgpt.example:443"]), "is not in llm_hosts"),
+            (edit("codex", ["api.openai.com:443"]), "already in provider_endpoints"),
+            (edit("codex", ["*.chatgpt.com:443"]), "lowercase host:port"),
+            (edit("codex", ["chatgpt.com"]), "lowercase host:port"),
+            (edit("codex", []), "non-empty list"),
+            (edit("no_such_agent", ["chatgpt.com:443"]), "no such agent"),
+        ):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_visibility_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, message)
+                self.assertIn(message, result.stdout, message)
+
 
 class AgentStopPlans(unittest.TestCase):
     """`agent_stop_plans`: a plan names the programs that are stopped, so
@@ -700,6 +1126,7 @@ class AgentStopPlans(unittest.TestCase):
         "cline": ["linux", "macos", "windows"],
         "codex": ["linux", "macos", "windows"],
         "cursor": ["linux", "macos", "windows"],
+        "grok": ["linux", "macos", "windows"],
         "hermes": ["linux", "macos", "windows"],
         "openclaw": ["linux", "macos", "windows"],
         "paseo": ["linux", "macos", "windows"],
@@ -783,6 +1210,16 @@ class AgentStopPlans(unittest.TestCase):
             {"codex"} | {f"codex-{cpu}-{system}" for cpu in ("aarch64", "x86_64")
                          for system in ("apple-darwin", "pc-windows-msvc", "unknown-linux-musl")})
         self.assertEqual(set(entry["platforms"]), self.PLATFORMS)
+
+    def test_the_detection_knows_the_programs_of_codex_and_cline_a_stop_ends(self):
+        # The same product under each name of its programs: one that is
+        # stopped as an agent is an agent for the detection too.
+        plans = json.loads(VISIBILITY.read_text())["agent_stop_plans"]
+        known = json.loads(PARAMS.read_text())["agent_process_names"]
+        for agent in ("cline", "codex"):
+            own = {name for entry in plans[agent]["separable"] + plans[agent]["host"]
+                   if not entry["script_needles"] for name in entry["names"]}
+            self.assertEqual(own - set(known[agent]), set(), agent)
 
     def test_on_macos_a_name_alone_is_no_evidence_of_these_agents(self):
         # Their native programs are in the vendor's package or application.
@@ -1033,6 +1470,51 @@ class AgentStopPlans(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
 
 
+class McpCredentialMarkers(unittest.TestCase):
+    """`mcp_credential_markers.env_key_words`: the needles that count as a
+    whole word only."""
+
+    def test_pat_is_a_word_and_stays_a_needle(self):
+        markers = json.loads(VISIBILITY.read_text())["mcp_credential_markers"]
+        self.assertEqual(markers["env_key_words"], ["PAT"])
+        self.assertIn("PAT", markers["env_key_needles"])
+
+    def test_refused_words(self):
+        def words(value):
+            def mutate(data):
+                data["mcp_credential_markers"]["env_key_words"] = value
+            return mutate
+
+        def drop(data):
+            del data["mcp_credential_markers"]["env_key_words"]
+
+        cases = {
+            "no needle": words(["PASS"]),
+            "lowercase": words(["pat"]),
+            "more than a word": words(["API_KEY"]),
+            "no list": drop,
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_visibility_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn("env_key_words", result.stdout, name)
+
+
+class CredentialBackups(unittest.TestCase):
+    """The copies an editor or a person leaves beside a credential file of
+    Cline are credential files too."""
+
+    def test_a_copy_is_named_where_the_file_is(self):
+        data = json.loads((ROOT / "sensitive-paths-db.json").read_text())
+        for names in (data["common_patterns"], data["labels"]["cline"]):
+            files = [name for name in names if name.endswith(".json$") and "cline" in name.lower()]
+            self.assertEqual(len(files), 3, files)
+            for name in files:
+                for ending in (".bak$", "~$", ".old$"):
+                    self.assertIn(name.removesuffix("$") + ending, names)
+
+
 class AgentEmbeddedHosts(unittest.TestCase):
     """`agent_embedded_hosts`: the editors an agent runs inside of are shown,
     so none of them is a program its stop plan stops."""
@@ -1172,6 +1654,148 @@ class AgentStopServices(unittest.TestCase):
         self.assertIn("agent_stop_services", result.stdout)
 
 
+class AgentOpenedBrowsers(unittest.TestCase):
+    """`agent_opened_browsers`: a stop of an agent leaves such a browser
+    alone, so an entry that could be a program of an agent, or a browser a
+    program drives, is refused."""
+
+    def setUp(self):
+        published = json.loads(VISIBILITY.read_text())
+        self.plans = published["agent_stop_plans"]
+        self.browsers = published["agent_opened_browsers"]
+
+    def refusal(self, change):
+        value = json.loads(json.dumps(self.browsers))
+        change(value)
+        try:
+            validate_models.validate_agent_opened_browsers(value, "opened", self.plans)
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def test_the_published_browsers(self):
+        self.assertIsNone(self.refusal(lambda value: None))
+
+    def test_what_is_refused(self):
+        def field(key, items):
+            return lambda value: value["browsers"][0].update({key: items})
+
+        cases = {
+            "no browser": (lambda value: value.update(browsers=[]), "at least one browser"),
+            "a key too many": (lambda value: value.update(more=[]), "must hold exactly"),
+            "a key of a browser missing": (
+                lambda value: value["browsers"][0].pop("folders"), "must hold exactly"),
+            "no folder": (field("folders", []), "opened.browsers[0].folders"),
+            "a system that starts it itself": (field("platforms", ["macos"]), "some of"),
+            "a path as a name": (field("names", ["c:/msedge.exe"]), "a program's name"),
+            "a program of an agent": (field("names", ["claude"]), "stop plan of an agent"),
+            "a folder of the user": (field("folders", ["/users/dev/edge/"]), "below one of"),
+            "every program": (field("folders", ["/program files/"]), "below one of"),
+            "a folder on the way up": (
+                field("folders", ["/program files/edge/../x/"]), "below one of"),
+            "a part of a name": (field("folders", ["/program files/edge"]), "below one of"),
+            "a folder of the other system": (field("folders", ["/opt/edge/"]), "below one of"),
+            "a browser a program drives": (
+                lambda value: value["arguments"].append("--remote-debugging-pipe"),
+                "not known to open a page"),
+            "an argument with a value": (
+                lambda value: value["arguments"].append("--user-data-dir=x"),
+                "not known to open a page"),
+        }
+        for name, (change, reason) in cases.items():
+            with self.subTest(case=name):
+                self.assertIn(reason, self.refusal(change) or "accepted")
+
+    def test_the_command_refuses_a_file_without_the_list(self):
+        def mutate(data):
+            del data["agent_opened_browsers"]
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_visibility_copy(directory, mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("agent_opened_browsers", result.stdout)
+
+
+class AgentFolders(unittest.TestCase):
+    """`agent_folders`: an always-allowed folder is one no list has to name,
+    so an entry that would cover somebody's own files is refused, and so is a
+    tool whose arguments do not say which file was used."""
+
+    def setUp(self):
+        self.published = json.loads(VISIBILITY.read_text())["agent_folders"]
+
+    def refusal(self, change):
+        value = json.loads(json.dumps(self.published))
+        change(value)
+        try:
+            validate_models.validate_agent_folders(value, "folders")
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def test_the_published_folders(self):
+        self.assertIsNone(self.refusal(lambda value: None))
+        # Its records name no file: it is listed, and not measured.
+        self.assertEqual(self.published["file_calls"]["paseo"], [])
+        # A person saves files in these programs too.
+        for agent in ("cursor", "cline", "claude_desktop", "paseo"):
+            self.assertNotIn(agent, self.published["file_changes"])
+
+    def test_what_is_refused(self):
+        def own(folder, platform="common"):
+            return lambda value: value["agent_folders"]["codex"][platform].append(folder)
+
+        def call(**fields):
+            return lambda value: value["file_calls"]["codex"][0].update(fields)
+
+        cases = {
+            "a key too many": (lambda value: value.update(other=[]), "must hold exactly"),
+            "the home": (own("~"), "must be a folder below the home"),
+            "the home with a slash": (own("~/"), "must be a folder below the home"),
+            "everything": (own("/", "linux"), "must be a folder below the home"),
+            "every folder of the home": (own("~/*"), "folders it does not name"),
+            "every folder somewhere": (own("~/Work/*"), "folders it does not name"),
+            "any depth": (own("~/.codex/**"), "must not hold"),
+            "a way up": (own("~/.codex/../Work"), "must not hold"),
+            "a person's documents": (own("~/Documents"), "not a folder of an agent"),
+            "the data of every application": (
+                own("~/Library/Application Support", "macos"), "not a folder of an agent"),
+            "a full path for every system": (own("/opt/codex"), "must be a folder below the home"),
+            "a Windows path on Linux": (own("C:/Codex", "linux"), "must be a folder below"),
+            "a backslash": (own("C:\\Codex", "windows"), "must be a folder below"),
+            "a variable": (own("%APPDATA%/Codex", "windows"), "must be a folder below"),
+            "the same folder twice": (own("~/.codex"), "different folders"),
+            "an agent without its own folders": (
+                lambda value: value["agent_folders"].pop("codex"), "must name the same agents"),
+            "an unknown agent": (
+                lambda value: value["file_calls"].update(newcomer=[]), "no reader for this agent"),
+            "a shell": (call(tools=["shell"]), "names no folder"),
+            "no tool": (call(tools=[]), "a list of different texts"),
+            "an unknown kind of argument": (call(names="url"), "must be file, folder"),
+            "an unknown act": (call(act="open"), "must be read, change or remove"),
+            "a patch that reads": (call(act="read"), "a patch changes files"),
+            "changes of an unknown agent": (
+                lambda value: value["file_changes"].append("newcomer"), "not in file_calls"),
+            "a mount without a session": (
+                lambda value: value["machine_mounts"].update(claude_desktop="/sessions/mnt"),
+                "one '*'"),
+            "no temporary folder on a system": (
+                lambda value: value["temporary_folders"].update(linux=[]), "no folder on linux"),
+        }
+        for name, (change, reason) in cases.items():
+            with self.subTest(case=name):
+                self.assertIn(reason, self.refusal(change) or "accepted")
+
+    def test_the_command_refuses_a_file_without_them(self):
+        def mutate(data):
+            del data["agent_folders"]
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_visibility_copy(directory, mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("agent_folders", result.stdout)
+
+
 class AgentQuarantinePlans(unittest.TestCase):
     """`agent_quarantine_plans`: a plan names the files whose execute
     permission is taken away, so every way it could name a program that is
@@ -1188,6 +1812,7 @@ class AgentQuarantinePlans(unittest.TestCase):
         "cline": ["linux", "macos", "windows"],
         "codex": ["linux", "macos", "windows"],
         "cursor": ["linux", "macos", "windows"],
+        "grok": ["linux", "macos", "windows"],
         "hermes": ["linux", "macos", "windows"],
         "paseo": ["linux", "macos"],
         "pi": ["linux", "macos"],
@@ -1566,6 +2191,205 @@ class AgentQuarantinePlans(unittest.TestCase):
         for name, (change, reason) in cases.items():
             with self.subTest(case=name):
                 self.assertIn(reason, refusal(change) or "accepted")
+class AgentConfigurationPlaces(unittest.TestCase):
+    """`agent_configuration_places`: where an agent the clients have no code
+    for keeps its MCP servers and its instruction files. A client looks at
+    these places on every device, so each is in the product's own folder."""
+
+    AGENT = "example_agent"
+    MARKERS = {
+        "common": [".example/bin/example"],
+        "macos": ["Library/Application Support/Example/state.json"],
+        "linux": [".config/example/state.json"],
+        "windows": ["AppData/Roaming/Example/state.json"],
+    }
+
+    @staticmethod
+    def places(*common, **platforms):
+        return {"common": list(common), "macos": [], "linux": [], "windows": [], **platforms}
+
+    def entry(self):
+        return {
+            "mcp_servers": [
+                {"files": self.places(
+                    macos=["Library/Application Support/Example/mcp.json"],
+                    linux=[".config/example/mcp.json"],
+                    windows=["AppData/Roaming/Example/mcp.json"]),
+                 "format": "json", "key": ["tools", "mcp.servers"]},
+                {"files": self.places(".example/config.toml"), "format": "toml",
+                 "key": ["mcp_servers"]},
+                {"files": self.places(".example/profiles/*/config.yaml"), "format": "yaml",
+                 "key": ["mcp_servers"]},
+            ],
+            "instruction_roots": self.places(".example"),
+            "instruction_files": [
+                {"places": self.places(".example/steering"), "kind": "rule"}],
+        }
+
+    def refusal(self, change=lambda entry: None, agent=AGENT, markers=None):
+        entry = self.entry()
+        value = {"agents": {agent: change(entry) or entry}}
+        known = {self.AGENT: markers or self.MARKERS}
+        directories = json.loads(VISIBILITY.read_text())["observed_instruction_paths"]
+        try:
+            validate_models.validate_agent_configuration_places(
+                value, "described", known, directories["config_directories"])
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def test_a_description_is_taken(self):
+        self.assertIsNone(self.refusal())
+
+    def test_grok_is_described_as_it_was_measured(self):
+        # With Grok 1.0.122 on Linux, macOS and Windows: what its own report
+        # names as read. Another agent comes once it is measured too.
+        described = json.loads(VISIBILITY.read_text())["agent_configuration_places"]["agents"]
+        self.assertEqual(list(described), ["grok"])
+
+        grok = described["grok"]
+        self.assertEqual(
+            [(servers["files"]["common"], servers["format"], servers["key"])
+             for servers in grok["mcp_servers"]],
+            [([".grok/config.toml", ".grok/managed_config.toml", ".grok/requirements.toml"],
+              "toml", ["mcp_servers"]),
+             ([".grok/installed-plugins/*/.mcp.json", ".grok/plugins/*/.mcp.json"],
+              "json", ["mcpServers"])])
+        documents = {item["kind"]: item["places"] for item in grok["instruction_files"]}
+        # Agents.md is another file on Linux.
+        self.assertEqual(
+            documents["instruction"],
+            self.places(".grok/AGENT.md", ".grok/AGENTS.md", ".grok/CLAUDE.local.md",
+                        ".grok/CLAUDE.md", linux=[".grok/Agents.md"]))
+        self.assertEqual(documents["rule"], self.places(".grok/rules"))
+        for kind, folder in {"skill": "skills", "command": "commands", "subagent": "agents"}.items():
+            self.assertEqual(documents[kind], self.places(
+                f".grok/{folder}", f".grok/installed-plugins/*/{folder}",
+                f".grok/plugins/*/{folder}"))
+        # Its whole folder is not taken: it also holds its keys, its sessions
+        # and its memory.
+        self.assertEqual(grok["instruction_roots"], self.places())
+        self.assertNotRegex(json.dumps(grok), "auth|credentials|sessions|memory")
+
+    def test_a_place_is_in_the_folder_of_the_product(self):
+        markers = [marker for markers in self.MARKERS.values() for marker in markers]
+
+        def problem(place):
+            return validate_models.agent_place_problem(self.AGENT, place, markers, {".other": "other"})
+
+        for place in [
+            ".example", ".example/mcp.json", ".example/bin/settings.toml",
+            ".example/profiles/*/mcp.json", ".example/*/*/mcp.json", ".config/example/mcp.json",
+            "Library/Application Support/Example/User/mcp.json",
+        ]:
+            self.assertIsNone(problem(place), place)
+        for place, reason in {
+            "": "must be a text", 7: "must be a text",
+            "/etc/example/mcp.json": "below the home", "~/.example/mcp.json": "below the home",
+            "C:/Users/x/.example/mcp.json": "not the name of a file",
+            ".example\\mcp.json": "not the name of a file",
+            ".example/mcp.json:stream": "not the name of a file",
+            ".example/mcp.json.": "not the name of a file",
+            ".example/folder /mcp.json": "not the name of a file",
+            ".example/*.json": "not the name of a file",
+            ".example/**/mcp.json": "not the name of a file",
+            "../other/.example/mcp.json": "not the name of a file",
+            ".example/*/../../.ssh/x": "not the name of a file",
+            ".example//mcp.json": "no empty name",
+            ".example/*//mcp.json": "no empty name",
+            ".example/a\nb": "no control character",
+            ".example/*/a\nb": "no control character",
+            "mcp.json": "not in the folder of the product",
+            ".example2/mcp.json": "not in the folder of the product",
+            ".local/share/example/mcp.json": "not in the folder of the product",
+            ".aws/credentials": "not in the folder of the product",
+            ".config/mcp.json": "not in the folder of the product",
+            ".ssh/config": "names no product",
+            "Documents/example/mcp.json": "nothing is looked for",
+            ".claude/mcp.json": "another agent writes",
+            ".example/.other/mcp.json": "keeps its instructions",
+            "*/mcp.json": "text without outer spaces", ".config/*/mcp.json": "names no product",
+            ".example/*": "must not end with", ".example/*/*/*/mcp.json": "more than 2 times",
+            ".example/a/b/c/d/e/f/g/h/i/j": "longer than",
+            ".example/" + "a" * 200: "longer than",
+        }.items():
+            self.assertIn(reason, problem(place) or "accepted", repr(place))
+
+    def test_what_is_refused(self):
+        def servers(index=0, **fields):
+            return lambda entry: entry["mcp_servers"][index].update(fields)
+
+        def roots(**lists):
+            return lambda entry: entry["instruction_roots"].update(lists)
+
+        def documents(**fields):
+            return lambda entry: entry["instruction_files"][0].update(fields)
+
+        nothing = {"mcp_servers": [], "instruction_roots": self.places(), "instruction_files": []}
+        cases = {
+            "a key missing": (lambda entry: entry.pop("instruction_roots") and None, "exactly"),
+            "a command": (lambda entry: entry.update(command=["example", "mcp", "list"]), "exactly"),
+            "nothing": (lambda entry: nothing, "describes nothing"),
+            "another format": (servers(format="ini"), "must be one of"),
+            "an expression as a key": (servers(key="$.mcp.servers"), "a list of 1 to 3 names"),
+            "no key": (servers(key=[]), "a list of 1 to 3 names"),
+            "a long way to the list": (servers(key=["a", "b", "c", "d"]), "a list of 1 to 3 names"),
+            "a quoted key of TOML": (servers(1, key=["mcp.servers"]), "one without quotes"),
+            "two keys of YAML": (servers(2, key=["a", "b"]), "a list of 1 to 1 names"),
+            "one list more than is read": (
+                lambda entry: entry["mcp_servers"].extend(entry["mcp_servers"][:2]), "4 at most"),
+            "a thousand places": (
+                roots(linux=[f".example/{i}" for i in range(1000)]), "8 places at most"),
+            "a platform left out": (
+                lambda entry: entry["instruction_roots"].pop("linux") and None, "exactly"),
+            "a place twice": (roots(linux=[".Example", ".example"]), ""),
+            "another kind": (documents(kind="melody"), "must be one of"),
+            "a place outside the home": (roots(linux=["/etc/example"]), "below the home"),
+            "credentials": (
+                documents(places=self.places(".example/.ssh/notes")), "credentials are kept"),
+            "a folder of this product on another platform": (
+                roots(windows=[".config/example"]), "on windows"),
+        }
+        for name, (change, reason) in cases.items():
+            with self.subTest(case=name):
+                self.assertIn(reason, self.refusal(change) or "accepted")
+                self.assertIsNotNone(self.refusal(change))
+        self.assertIn("agent_install_markers", self.refusal(agent="other_agent"))
+        self.assertIn("agent_install_markers", self.refusal(agent="cursor"))
+        only_linux = self.places(linux=[".config/example", ".example"])
+        self.assertIn("has no marker on this platform", self.refusal(markers=only_linux))
+
+    def test_an_instruction_document_is_not_a_place_of_credentials(self):
+        # The list of the sensitive paths holds both.
+        def documents(*places):
+            return lambda entry: entry["instruction_files"][0].update(places=self.places(*places))
+
+        for document in ["AGENTS.md", "CLAUDE.md", ".cursorrules"]:
+            self.assertIsNone(self.refusal(documents(f".example/{document}")), document)
+        for place in ["mcp.json", ".ssh/AGENTS.md", ".aws/credentials", ".env"]:
+            self.assertIn("credentials are kept",
+                          self.refusal(documents(f".example/{place}")) or "accepted", place)
+
+    def test_two_spellings_are_two_files_on_linux_alone(self):
+        def documents(**platforms):
+            places = self.places(".example/AGENTS.md", **platforms)
+            return lambda entry: entry["instruction_files"][0].update(places=places)
+
+        self.assertIsNone(self.refusal(documents(linux=[".example/Agents.md"])))
+        for platform, spelling in {"linux": "AGENTS.md", "macos": "Agents.md", "windows": "Agents.md"}.items():
+            self.assertIn(f"twice on {platform}", self.refusal(
+                documents(**{platform: [f".example/{spelling}"]})) or "accepted")
+
+    def test_the_command_refuses_a_file_without_the_key(self):
+        def mutate(data):
+            del data["agent_configuration_places"]
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = run_validator(resigned_visibility_copy(directory, mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("agent_configuration_places", result.stdout)
+
+
 class PublishedAgents(unittest.TestCase):
     """An agent the clients have no code for (`agent_install_markers`): it is
     taken with its names, its places and its plans, and every way it could
@@ -1574,7 +2398,7 @@ class PublishedAgents(unittest.TestCase):
     # The agents published so. One joins this list in the change that
     # publishes it, and its stop is measured in a later one (the table
     # VALIDATED of AgentStopPlans).
-    PUBLISHED = set()
+    PUBLISHED = {"grok"}
 
     AGENT = "example_agent"
     PLATFORMS = ["linux", "macos", "windows"]
@@ -2084,6 +2908,14 @@ class WriterJoinAndLineageParams(unittest.TestCase):
                 data["precommand_wrappers"].append(entry)
             return mutate
 
+        def interpreter_entry(**fields):
+            def mutate(data):
+                entry = {"names": ["probe-interpreter"], "code_options": ["-c"], "value_options": [],
+                         "calls": ["system"], "backtick_commands": False}
+                entry.update(fields)
+                data["inline_code_interpreters"].append(entry)
+            return mutate
+
         def argv_entry(drop=False, **fields):
             def mutate(data):
                 ssh = data["credential_native_services"]["ssh"]
@@ -2115,6 +2947,15 @@ class WriterJoinAndLineageParams(unittest.TestCase):
             "too many leading operands": (wrapper_entry(leading_operands=4), "precommand_wrappers"),
             "an unknown operands kind": (wrapper_entry(operands="script"), "precommand_wrappers"),
             "a wrapper key missing": (wrapper_entry(drop_key="operands"), "precommand_wrappers"),
+            "a mount with a path": (top("macos_user_temp_app_mount_directories", ["t/apptranslocation"]), "macos_user_temp_app_mount_directories"),
+            "interpreters missing": (drop("inline_code_interpreters"), "inline_code_interpreters"),
+            "no interpreter": (top("inline_code_interpreters", []), "inline_code_interpreters"),
+            "a shell as an interpreter": (interpreter_entry(names=["bash"]), "inline_code_interpreters"),
+            "an interpreter with a version": (interpreter_entry(names=["probe3"]), "inline_code_interpreters"),
+            "an interpreter listed twice": (interpreter_entry(names=["perl"]), "inline_code_interpreters"),
+            "a call with its module": (interpreter_entry(calls=["os.system"]), "inline_code_interpreters"),
+            "an interpreter without calls": (interpreter_entry(calls=[]), "inline_code_interpreters"),
+            "a code option listed twice": (interpreter_entry(value_options=["-c"]), "inline_code_interpreters"),
             "client argv missing": (argv_entry(drop=True), "client_argv"),
             "a long client option": (argv_entry(flag_options=["AA"]), "client_argv"),
             "a client option in both lists": (argv_entry(value_options=["A", "o"]), "client_argv"),
@@ -2263,6 +3104,47 @@ class GitSourceApiHosts(unittest.TestCase):
                 result = run_validator(resigned_copy(directory, mutate))
                 self.assertNotEqual(result.returncode, 0, name)
                 self.assertIn(key, result.stdout, name)
+
+
+class CredentialDestinations(unittest.TestCase):
+    """What is recorded of the services the readers of a credential file
+    reach: published in shadow (recorded and counted only), a closed set of
+    modes, classes of the catalog, days in their bounds."""
+
+    def test_it_is_published_in_shadow(self):
+        learned = json.loads(PARAMS.read_text())["credential_destinations"]
+        self.assertEqual(learned["mode"], "shadow")
+        self.assertLessEqual(learned["settle_min_age_days"], learned["retention_days"])
+
+    def test_a_refused_value_fails(self):
+        def field(key, value):
+            def mutate(data):
+                data["credential_destinations"][key] = value
+            return mutate
+
+        def drop(key):
+            return lambda data: data["credential_destinations"].pop(key)
+
+        cases = {
+            "a mode outside the set": (field("mode", "alert"), "mode"),
+            "no mode": (drop("mode"), "mode"),
+            "no class": (field("classes", []), "classes"),
+            "a class that is no credential label": (field("classes", ["instruction"]), "classes"),
+            "an uppercase class": (field("classes", ["AWS"]), "classes"),
+            "no age": (field("settle_min_age_days", 0), "settle_min_age_days"),
+            "an age that is no integer": (field("settle_min_age_days", True), "settle_min_age_days"),
+            "an age past the retention": (
+                lambda data: data["credential_destinations"].update(settle_min_age_days=40, retention_days=30),
+                "settle_min_age_days",
+            ),
+            "too many destinations": (field("max_destinations_per_class", 513), "max_destinations_per_class"),
+            "another field": (field("enabled", True), "enabled"),
+        }
+        for name, (mutate, reason) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                result = run_validator(resigned_copy(directory, mutate))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(reason, result.stdout, name)
 
 
 class OwnershipListEntries(unittest.TestCase):
@@ -3087,6 +3969,36 @@ class WhitelistDomainPatterns(unittest.TestCase):
                 for pattern in patterns:
                     with self.subTest(list=whitelist["name"], pattern=pattern):
                         self.assertIsNone(self.problem(pattern, whitelist["name"]))
+
+
+class AndroidPatchAge(unittest.TestCase):
+    """Android's latest-OS check names how old the security patches may be:
+    2.4.0 and later clients cannot tell without it."""
+
+    def problem(self, target=None, summary=None):
+        metrics = json.loads((ROOT / "threatmodel-Android.json").read_text(encoding="utf-8"))["metrics"]
+        check = next(metric for metric in metrics if metric["name"] == "latest os")
+        if target is not None:
+            check["implementation"]["target"] = target
+        if summary is not None:
+            check["description"][0]["summary"] = summary
+        return validate_models.android_patch_age_problem(metrics)
+
+    def test_the_published_model_names_it(self):
+        self.assertIsNone(self.problem())
+
+    def test_a_target_without_a_usable_age_is_refused(self):
+        for target in ("latestos_check", "latestos_check --max-patch-age-days",
+                       "latestos_check --max-patch-age-days 0", "latestos_check --max-patch-age-days +120",
+                       "latestos_check --max-patch-age-days 3651", "latestos_check  --max-patch-age-days 120",
+                       "screenlock_check"):
+            with self.subTest(target=target):
+                self.assertIsNotNone(self.problem(target))
+
+    def test_a_summary_that_states_another_number_is_refused(self):
+        for summary in ("Your patches are old.", "Your patches are more than 90 days old."):
+            with self.subTest(summary=summary):
+                self.assertIn("does not state 120 days", self.problem(summary=summary))
 
 
 if __name__ == "__main__":

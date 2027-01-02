@@ -1,14 +1,14 @@
 {
   "branch": "main",
   "files": {
-    "threatmodel-Android.json": "e49264c3ba9b248a0c4a4dd3407136ee773ef04c3619a1be9795070fcc14012b",
-    "threatmodel-Linux.json": "13fb19432ab42b5a53c884c43c50a71b689a16da0a35c4276100021242e5a346",
+    "threatmodel-Android.json": "13badbcc8402e34160dfd6dae5910b75f2969aebe92b69a4519058cabeb6dc4d",
+    "threatmodel-Linux.json": "3f1fa04cee9d3cd77d93358ca4fb9a6815b7a5c91fac3c049b7fe06b7b298a18",
     "threatmodel-Windows.json": "df85fffc78c6ff6777533724fc765265a5bc593cffd70c8dfe9f6da4218b12ab",
-    "threatmodel-iOS.json": "29c3d538da9ec7cabe265794de3d52f0b36689bd695250212eed136277f9c280",
-    "threatmodel-macOS.json": "ff59c7fcb6f17431766959bf4574a465f3c945377f06997201910e1fe5d7f888"
+    "threatmodel-iOS.json": "a5b680d757f234b1ef9c94c8ba0a65e4239435587afc2695f4397cf576181c1f",
+    "threatmodel-macOS.json": "520fdc4618d93baec736da1a80f96f78d169fce30a32b1f977eda929e0b21bcc"
   },
   "format": 1,
-  "issued_at": "2026-12-24T15:15:19Z",
+  "issued_at": "2027-01-02T03:56:16Z",
   "scope": "exec",
-  "sequence": 1798125319
+  "sequence": 1798862176
 }

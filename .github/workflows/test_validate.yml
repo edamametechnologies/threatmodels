@@ -50,6 +50,19 @@ jobs:
      - name: Check the git credential steps
        run: bash ci/test_git_credentials_steps.sh
 
+     # The macOS disk encryption checks as published, over stand-ins for the
+     # tools they ask: what each of their answers makes of them.
+     - name: Check the macOS disk encryption checks
+       run: python -m unittest discover -s ci -p 'test_macos_disk_encryption.py'
+
+     # The Linux one as well: it calls apt only when virt-what is missing.
+     - name: Check the Linux disk encryption check
+       run: python -m unittest discover -s ci -p 'test_linux_disk_encryption.py'
+
+     # What the model tests make of a check that could not measure anything.
+     - name: Check the reading of a check that could not tell
+       run: python -m unittest discover -s ci -p 'test_metric_could_not_tell.py'
+
      - name: Install dependencies
        run: pip install -r requirements.txt
 

@@ -1,4 +1,122 @@
 {
+  "agent_account_model_endpoints": {
+    "codex": [
+      "chatgpt.com:443"
+    ]
+  },
+  "agent_configuration_places": {
+    "agents": {
+      "grok": {
+        "instruction_files": [
+          {
+            "kind": "instruction",
+            "places": {
+              "common": [
+                ".grok/AGENT.md",
+                ".grok/AGENTS.md",
+                ".grok/CLAUDE.local.md",
+                ".grok/CLAUDE.md"
+              ],
+              "linux": [
+                ".grok/Agents.md"
+              ],
+              "macos": [],
+              "windows": []
+            }
+          },
+          {
+            "kind": "rule",
+            "places": {
+              "common": [
+                ".grok/rules"
+              ],
+              "linux": [],
+              "macos": [],
+              "windows": []
+            }
+          },
+          {
+            "kind": "skill",
+            "places": {
+              "common": [
+                ".grok/skills",
+                ".grok/installed-plugins/*/skills",
+                ".grok/plugins/*/skills"
+              ],
+              "linux": [],
+              "macos": [],
+              "windows": []
+            }
+          },
+          {
+            "kind": "command",
+            "places": {
+              "common": [
+                ".grok/commands",
+                ".grok/installed-plugins/*/commands",
+                ".grok/plugins/*/commands"
+              ],
+              "linux": [],
+              "macos": [],
+              "windows": []
+            }
+          },
+          {
+            "kind": "subagent",
+            "places": {
+              "common": [
+                ".grok/agents",
+                ".grok/installed-plugins/*/agents",
+                ".grok/plugins/*/agents"
+              ],
+              "linux": [],
+              "macos": [],
+              "windows": []
+            }
+          }
+        ],
+        "instruction_roots": {
+          "common": [],
+          "linux": [],
+          "macos": [],
+          "windows": []
+        },
+        "mcp_servers": [
+          {
+            "files": {
+              "common": [
+                ".grok/config.toml",
+                ".grok/managed_config.toml",
+                ".grok/requirements.toml"
+              ],
+              "linux": [],
+              "macos": [],
+              "windows": []
+            },
+            "format": "toml",
+            "key": [
+              "mcp_servers"
+            ]
+          },
+          {
+            "files": {
+              "common": [
+                ".grok/installed-plugins/*/.mcp.json",
+                ".grok/plugins/*/.mcp.json"
+              ],
+              "linux": [],
+              "macos": [],
+              "windows": []
+            },
+            "format": "json",
+            "key": [
+              "mcpServers"
+            ]
+          }
+        ]
+      }
+    }
+  },
   "agent_confinement": {
     "config_files": {
       "claude_code": "settings.json",
@@ -19,6 +137,7 @@
       "cursor": [
         "cursor"
       ],
+      "grok": [],
       "hermes": [],
       "openclaw": [],
       "paseo": [],
@@ -181,7 +300,8 @@
           "~/.vscode/extensions/saoudrizwan.claude-dev-*"
         ],
         "names": [
-          "code"
+          "code",
+          "visual studio code"
         ],
         "platforms": [
           "linux",
@@ -195,7 +315,8 @@
         ],
         "names": [
           "code - insiders",
-          "code-insiders"
+          "code-insiders",
+          "visual studio code - insiders"
         ],
         "platforms": [
           "linux",
@@ -282,6 +403,741 @@
           "windows"
         ]
       }
+    ]
+  },
+  "agent_folders": {
+    "agent_folders": {
+      "claude_code": {
+        "common": [
+          "~/.claude",
+          "~/.local/share/claude",
+          "~/.vscode/extensions/anthropic.claude-code-*",
+          "~/.cursor/extensions/anthropic.claude-code-*"
+        ],
+        "linux": [
+          "~/.nvm/versions/node/*/lib/node_modules/@anthropic-ai/claude-code",
+          "~/.npm-global/lib/node_modules/@anthropic-ai/claude-code",
+          "~/.bun/install/global/node_modules/@anthropic-ai/claude-code"
+        ],
+        "macos": [
+          "~/.nvm/versions/node/*/lib/node_modules/@anthropic-ai/claude-code",
+          "~/.npm-global/lib/node_modules/@anthropic-ai/claude-code",
+          "~/.bun/install/global/node_modules/@anthropic-ai/claude-code"
+        ],
+        "windows": [
+          "~/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code",
+          "~/.bun/install/global/node_modules/@anthropic-ai/claude-code"
+        ]
+      },
+      "claude_desktop": {
+        "common": [],
+        "linux": [
+          "~/.config/Claude",
+          "~/.local/share/claude-desktop"
+        ],
+        "macos": [
+          "~/Library/Application Support/Claude"
+        ],
+        "windows": [
+          "~/AppData/Roaming/Claude",
+          "~/AppData/Local/AnthropicClaude",
+          "~/AppData/Local/Packages/Claude_*"
+        ]
+      },
+      "cline": {
+        "common": [
+          "~/.cline",
+          "~/Documents/Cline",
+          "~/.vscode/extensions/saoudrizwan.claude-dev-*",
+          "~/.cursor/extensions/saoudrizwan.claude-dev-*"
+        ],
+        "linux": [
+          "~/.config/Code/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.config/Code - Insiders/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.config/Cursor/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.config/VSCodium/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.config/Windsurf/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.vscode-server/data/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.vscode-server-insiders/data/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.cursor-server/data/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.windsurf-server/data/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.nvm/versions/node/*/lib/node_modules/cline",
+          "~/.npm-global/lib/node_modules/cline",
+          "~/.bun/install/global/node_modules/cline"
+        ],
+        "macos": [
+          "~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev",
+          "~/Library/Application Support/Code - Insiders/User/globalStorage/saoudrizwan.claude-dev",
+          "~/Library/Application Support/Cursor/User/globalStorage/saoudrizwan.claude-dev",
+          "~/Library/Application Support/VSCodium/User/globalStorage/saoudrizwan.claude-dev",
+          "~/Library/Application Support/Windsurf/User/globalStorage/saoudrizwan.claude-dev",
+          "~/.nvm/versions/node/*/lib/node_modules/cline",
+          "~/.npm-global/lib/node_modules/cline",
+          "~/.bun/install/global/node_modules/cline"
+        ],
+        "windows": [
+          "~/AppData/Roaming/Code/User/globalStorage/saoudrizwan.claude-dev",
+          "~/AppData/Roaming/Code - Insiders/User/globalStorage/saoudrizwan.claude-dev",
+          "~/AppData/Roaming/Cursor/User/globalStorage/saoudrizwan.claude-dev",
+          "~/AppData/Roaming/VSCodium/User/globalStorage/saoudrizwan.claude-dev",
+          "~/AppData/Roaming/Windsurf/User/globalStorage/saoudrizwan.claude-dev",
+          "~/AppData/Local/Cline",
+          "~/AppData/Roaming/npm/node_modules/cline",
+          "~/.bun/install/global/node_modules/cline"
+        ]
+      },
+      "codex": {
+        "common": [
+          "~/.codex",
+          "~/Documents/Codex",
+          "~/.agents/skills",
+          "~/.vscode/extensions/openai.chatgpt-*",
+          "~/.cursor/extensions/openai.chatgpt-*"
+        ],
+        "linux": [
+          "~/.nvm/versions/node/*/lib/node_modules/@openai/codex",
+          "~/.npm-global/lib/node_modules/@openai/codex",
+          "~/.bun/install/global/node_modules/@openai/codex"
+        ],
+        "macos": [
+          "~/.nvm/versions/node/*/lib/node_modules/@openai/codex",
+          "~/.npm-global/lib/node_modules/@openai/codex",
+          "~/.bun/install/global/node_modules/@openai/codex"
+        ],
+        "windows": [
+          "~/AppData/Local/OpenAI/Codex",
+          "~/AppData/Local/Microsoft/WinGet/Packages/OpenAI.Codex_*",
+          "~/AppData/Roaming/npm/node_modules/@openai/codex",
+          "~/.bun/install/global/node_modules/@openai/codex"
+        ]
+      },
+      "cursor": {
+        "common": [
+          "~/.cursor",
+          "~/.agents/skills"
+        ],
+        "linux": [
+          "~/.config/Cursor",
+          "~/.local/share/cursor-agent"
+        ],
+        "macos": [
+          "~/Library/Application Support/Cursor"
+        ],
+        "windows": [
+          "~/AppData/Roaming/Cursor",
+          "~/AppData/Local/Programs/cursor",
+          "~/AppData/Local/cursor-agent"
+        ]
+      },
+      "hermes": {
+        "common": [
+          "~/.hermes"
+        ],
+        "linux": [],
+        "macos": [],
+        "windows": [
+          "~/AppData/Local/hermes"
+        ]
+      },
+      "openclaw": {
+        "common": [
+          "~/.openclaw",
+          "~/.agents/skills"
+        ],
+        "linux": [
+          "~/.nvm/versions/node/*/lib/node_modules/openclaw",
+          "~/.npm-global/lib/node_modules/openclaw",
+          "~/.bun/install/global/node_modules/openclaw"
+        ],
+        "macos": [
+          "~/.nvm/versions/node/*/lib/node_modules/openclaw",
+          "~/.npm-global/lib/node_modules/openclaw",
+          "~/.bun/install/global/node_modules/openclaw"
+        ],
+        "windows": [
+          "~/AppData/Roaming/npm/node_modules/openclaw",
+          "~/.bun/install/global/node_modules/openclaw"
+        ]
+      },
+      "paseo": {
+        "common": [
+          "~/.paseo"
+        ],
+        "linux": [
+          "~/.config/Paseo",
+          "~/.nvm/versions/node/*/lib/node_modules/@getpaseo/cli",
+          "~/.npm-global/lib/node_modules/@getpaseo/cli",
+          "~/.bun/install/global/node_modules/@getpaseo/cli"
+        ],
+        "macos": [
+          "~/Library/Application Support/Paseo",
+          "~/.nvm/versions/node/*/lib/node_modules/@getpaseo/cli",
+          "~/.npm-global/lib/node_modules/@getpaseo/cli",
+          "~/.bun/install/global/node_modules/@getpaseo/cli"
+        ],
+        "windows": [
+          "~/AppData/Roaming/Paseo",
+          "~/AppData/Local/Programs/Paseo",
+          "~/AppData/Roaming/npm/node_modules/@getpaseo/cli",
+          "~/.bun/install/global/node_modules/@getpaseo/cli"
+        ]
+      },
+      "pi": {
+        "common": [
+          "~/.pi",
+          "~/.agents/skills"
+        ],
+        "linux": [
+          "~/.nvm/versions/node/*/lib/node_modules/@earendil-works/pi-coding-agent",
+          "~/.npm-global/lib/node_modules/@earendil-works/pi-coding-agent",
+          "~/.bun/install/global/node_modules/@earendil-works/pi-coding-agent",
+          "~/.nvm/versions/node/*/lib/node_modules/@mariozechner/pi-coding-agent",
+          "~/.npm-global/lib/node_modules/@mariozechner/pi-coding-agent",
+          "~/.bun/install/global/node_modules/@mariozechner/pi-coding-agent"
+        ],
+        "macos": [
+          "~/.nvm/versions/node/*/lib/node_modules/@earendil-works/pi-coding-agent",
+          "~/.npm-global/lib/node_modules/@earendil-works/pi-coding-agent",
+          "~/.bun/install/global/node_modules/@earendil-works/pi-coding-agent",
+          "~/.nvm/versions/node/*/lib/node_modules/@mariozechner/pi-coding-agent",
+          "~/.npm-global/lib/node_modules/@mariozechner/pi-coding-agent",
+          "~/.bun/install/global/node_modules/@mariozechner/pi-coding-agent"
+        ],
+        "windows": [
+          "~/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent",
+          "~/.bun/install/global/node_modules/@earendil-works/pi-coding-agent",
+          "~/AppData/Roaming/npm/node_modules/@mariozechner/pi-coding-agent",
+          "~/.bun/install/global/node_modules/@mariozechner/pi-coding-agent"
+        ]
+      }
+    },
+    "file_calls": {
+      "claude_code": [
+        {
+          "act": "read",
+          "arguments": [
+            "file_path",
+            "notebook_path"
+          ],
+          "names": "file",
+          "tools": [
+            "Read",
+            "NotebookRead"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "file_path",
+            "notebook_path"
+          ],
+          "names": "file",
+          "tools": [
+            "Write",
+            "Edit",
+            "MultiEdit",
+            "NotebookEdit"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "filePath"
+          ],
+          "names": "file",
+          "tools": [
+            "LSP"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "folder",
+          "tools": [
+            "Grep",
+            "Glob",
+            "LS"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "pattern"
+          ],
+          "names": "pattern",
+          "tools": [
+            "Glob"
+          ]
+        }
+      ],
+      "claude_desktop": [
+        {
+          "act": "read",
+          "arguments": [
+            "file_path",
+            "notebook_path"
+          ],
+          "names": "file",
+          "tools": [
+            "Read",
+            "NotebookRead"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "file_path",
+            "notebook_path"
+          ],
+          "names": "file",
+          "tools": [
+            "Write",
+            "Edit",
+            "MultiEdit",
+            "NotebookEdit"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "filePath"
+          ],
+          "names": "file",
+          "tools": [
+            "LSP"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "folder",
+          "tools": [
+            "Grep",
+            "Glob",
+            "LS"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "pattern"
+          ],
+          "names": "pattern",
+          "tools": [
+            "Glob"
+          ]
+        }
+      ],
+      "cline": [
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "file",
+          "tools": [
+            "read_file",
+            "read_files"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "path"
+          ],
+          "names": "file",
+          "tools": [
+            "write_to_file",
+            "replace_in_file",
+            "new_file",
+            "editor",
+            "apply_patch"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "folder",
+          "tools": [
+            "search_files",
+            "list_files",
+            "list_code_definition_names"
+          ]
+        }
+      ],
+      "codex": [
+        {
+          "act": "change",
+          "arguments": [
+            "input",
+            "patch"
+          ],
+          "names": "patch",
+          "tools": [
+            "apply_patch"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "file",
+          "tools": [
+            "view_image"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "file_path"
+          ],
+          "names": "file",
+          "tools": [
+            "read_file"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "dir_path"
+          ],
+          "names": "folder",
+          "tools": [
+            "list_dir"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "folder",
+          "tools": [
+            "grep_files"
+          ]
+        }
+      ],
+      "cursor": [
+        {
+          "act": "read",
+          "arguments": [
+            "path",
+            "target_file"
+          ],
+          "names": "file",
+          "tools": [
+            "Read",
+            "ReadFile",
+            "read_file"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "paths"
+          ],
+          "names": "file",
+          "tools": [
+            "ReadLints"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "path",
+            "file_path",
+            "target_file",
+            "target_notebook"
+          ],
+          "names": "file",
+          "tools": [
+            "Write",
+            "StrReplace",
+            "EditNotebook",
+            "edit_file",
+            "search_replace",
+            "edit_notebook"
+          ]
+        },
+        {
+          "act": "remove",
+          "arguments": [
+            "path",
+            "target_file"
+          ],
+          "names": "file",
+          "tools": [
+            "Delete",
+            "delete_file"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "patch",
+            "input"
+          ],
+          "names": "patch",
+          "tools": [
+            "ApplyPatch"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "path",
+            "target_directory"
+          ],
+          "names": "folder",
+          "tools": [
+            "Grep",
+            "rg",
+            "LS",
+            "Glob",
+            "list_dir",
+            "glob_file_search"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "glob_pattern"
+          ],
+          "names": "pattern",
+          "tools": [
+            "Glob",
+            "glob_file_search"
+          ]
+        }
+      ],
+      "hermes": [
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "file",
+          "tools": [
+            "read_file"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "path"
+          ],
+          "names": "file",
+          "tools": [
+            "write_file",
+            "patch"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "patch"
+          ],
+          "names": "patch",
+          "tools": [
+            "patch"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "folder",
+          "tools": [
+            "search_files"
+          ]
+        }
+      ],
+      "openclaw": [
+        {
+          "act": "read",
+          "arguments": [
+            "path",
+            "file_path"
+          ],
+          "names": "file",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "path",
+            "file_path"
+          ],
+          "names": "file",
+          "tools": [
+            "write",
+            "edit"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "input"
+          ],
+          "names": "patch",
+          "tools": [
+            "apply_patch"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "image",
+            "images",
+            "pdf",
+            "pdfs"
+          ],
+          "names": "file",
+          "tools": [
+            "image",
+            "pdf"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "folder",
+          "tools": [
+            "ls",
+            "grep",
+            "find"
+          ]
+        }
+      ],
+      "paseo": [],
+      "pi": [
+        {
+          "act": "read",
+          "arguments": [
+            "path",
+            "file_path"
+          ],
+          "names": "file",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "act": "change",
+          "arguments": [
+            "path",
+            "file_path"
+          ],
+          "names": "file",
+          "tools": [
+            "write",
+            "edit"
+          ]
+        },
+        {
+          "act": "read",
+          "arguments": [
+            "path"
+          ],
+          "names": "folder",
+          "tools": [
+            "ls",
+            "grep",
+            "find"
+          ]
+        }
+      ]
+    },
+    "file_changes": [
+      "claude_code",
+      "codex",
+      "hermes",
+      "openclaw",
+      "pi"
+    ],
+    "machine_mounts": {
+      "claude_desktop": "/sessions/*/mnt"
+    },
+    "system_folders": {
+      "common": [],
+      "linux": [
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/opt",
+        "/snap",
+        "/nix/store",
+        "/home/linuxbrew/.linuxbrew"
+      ],
+      "macos": [
+        "/System",
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/Applications",
+        "/Library/Developer",
+        "/Library/Frameworks",
+        "/opt/homebrew",
+        "/nix/store",
+        "~/Applications"
+      ],
+      "windows": [
+        "C:/Program Files",
+        "C:/Program Files (x86)",
+        "C:/Windows"
+      ]
+    },
+    "temporary_folders": {
+      "common": [],
+      "linux": [
+        "/tmp",
+        "/var/tmp",
+        "/dev/shm"
+      ],
+      "macos": [
+        "/tmp",
+        "/var/tmp",
+        "/var/folders"
+      ],
+      "windows": [
+        "~/AppData/Local/Temp",
+        "C:/Windows/Temp"
+      ]
+    }
+  },
+  "agent_harness_confinement_scopes": {
+    "agentfield": [
+      "shell_exec"
+    ],
+    "nono": [
+      "filesystem_write",
+      "credential_access",
+      "network_egress",
+      "privilege_escalation"
+    ],
+    "rippletide": [
+      "shell_exec",
+      "filesystem_write",
+      "network_egress"
+    ],
+    "srt": [
+      "filesystem_write",
+      "credential_access",
+      "network_egress"
     ]
   },
   "agent_harnesses": {
@@ -744,7 +1600,20 @@
       "node"
     ]
   },
-  "agent_install_markers": {},
+  "agent_install_markers": {
+    "grok": {
+      "common": [],
+      "linux": [
+        ".grok/bin/grok"
+      ],
+      "macos": [
+        ".grok/bin/grok"
+      ],
+      "windows": [
+        ".grok/bin/grok.exe"
+      ]
+    }
+  },
   "agent_llm_traffic": {
     "claude_code": {
       "llm_hosts": [
@@ -805,6 +1674,7 @@
         "api.anthropic.com:443",
         "asn:ANTHROPIC",
         "api.openai.com:443",
+        "chatgpt.com:443",
         "amazonaws.com:443",
         "asn:CLOUDFLARENET",
         "asn:NOTION",
@@ -967,6 +1837,156 @@
     "modelId",
     "model_id"
   ],
+  "agent_opened_browsers": {
+    "arguments": [
+      "--",
+      "--new-tab",
+      "--new-window",
+      "--single-argument",
+      "-new-tab",
+      "-new-window",
+      "-osint",
+      "-url"
+    ],
+    "browsers": [
+      {
+        "folders": [
+          "/program files (x86)/microsoft/edge/application/",
+          "/program files/microsoft/edge/application/"
+        ],
+        "names": [
+          "msedge"
+        ],
+        "platforms": [
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "/program files/google/chrome/application/",
+          "/program files (x86)/google/chrome/application/"
+        ],
+        "names": [
+          "chrome"
+        ],
+        "platforms": [
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "/program files/mozilla firefox/",
+          "/program files (x86)/mozilla firefox/"
+        ],
+        "names": [
+          "firefox"
+        ],
+        "platforms": [
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "/program files/bravesoftware/brave-browser/application/",
+          "/program files (x86)/bravesoftware/brave-browser/application/"
+        ],
+        "names": [
+          "brave"
+        ],
+        "platforms": [
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "/program files/vivaldi/application/"
+        ],
+        "names": [
+          "vivaldi"
+        ],
+        "platforms": [
+          "windows"
+        ]
+      },
+      {
+        "folders": [
+          "/opt/google/chrome/"
+        ],
+        "names": [
+          "chrome"
+        ],
+        "platforms": [
+          "linux"
+        ]
+      },
+      {
+        "folders": [
+          "/opt/microsoft/msedge/"
+        ],
+        "names": [
+          "msedge"
+        ],
+        "platforms": [
+          "linux"
+        ]
+      },
+      {
+        "folders": [
+          "/opt/brave.com/brave/"
+        ],
+        "names": [
+          "brave"
+        ],
+        "platforms": [
+          "linux"
+        ]
+      },
+      {
+        "folders": [
+          "/opt/vivaldi/"
+        ],
+        "names": [
+          "vivaldi-bin"
+        ],
+        "platforms": [
+          "linux"
+        ]
+      },
+      {
+        "folders": [
+          "/usr/lib/firefox/",
+          "/usr/lib64/firefox/",
+          "/usr/lib/firefox-esr/",
+          "/opt/firefox/",
+          "/snap/firefox/"
+        ],
+        "names": [
+          "firefox",
+          "firefox-bin",
+          "firefox-esr"
+        ],
+        "platforms": [
+          "linux"
+        ]
+      },
+      {
+        "folders": [
+          "/usr/lib/chromium/",
+          "/usr/lib64/chromium-browser/",
+          "/usr/lib/chromium-browser/",
+          "/snap/chromium/"
+        ],
+        "names": [
+          "chromium",
+          "chromium-browser",
+          "chrome"
+        ],
+        "platforms": [
+          "linux"
+        ]
+      }
+    ]
+  },
   "agent_quarantine_command_folders": {
     "linux": [
       "~/.local/bin",
@@ -1102,7 +2122,8 @@
         "The copy the desktop application keeps for itself: it is that application's plan.",
         "Installed by bun: a file has a second name in bun's cache on Linux, and both are listed where bun keeps them (~/.bun), as read on a machine. On Windows the launcher bun puts in its folder of programs is refused, and what it starts is locked. On macOS bun copies its files, and only the installed ones are listed. Not measured: what bun makes of a locked file where it copies it for a project, and another BUN_INSTALL.",
         "Installed by pnpm: it is not locked. Its program has a name in the store of pnpm that is a checksum, and its command is a script whose path says nothing that another command of that name would not. The stop ends it at each start.",
-        "WinGet for every user of the computer (--scope machine): the folder is the one WinGet documents. Not measured."
+        "WinGet for every user of the computer (--scope machine): the folder is the one WinGet documents. Not measured.",
+        "On every system: a copy of a program in a folder no entry names, and a script handed to its interpreter by name, are not locked. The stop ends them at each start, where its own plan names them."
       ],
       "validated_platforms": [
         "linux",
@@ -1159,7 +2180,9 @@
         "macOS: the application did not start while locked, started again after the release, and was locked again at the next look when its updater had replaced it.",
         "Windows: the installation for one user and the vendor's package were locked on a machine by the system account: neither started, both started again after the release, and the access list of each file was then what it had been. Two versions of the package side by side were both locked, and the package was also removed while it was locked. An update of the package goes the way it goes without the lock, and the new version is locked at the next look. In one removal out of four Windows left the program of the removed version behind; the release worked on it, and the package was installed again and started.",
         "The terminal launcher (ccd) that some builds of the Linux package add.",
-        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release."
+        "Linux: the program of the vendor's package is listed, and neither its lock nor its stop was measured on a machine: nothing is locked there until both are.",
+        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release.",
+        "On every system: a copy of a program in a folder no entry names, and a script handed to its interpreter by name, are not locked. The stop ends them at each start, where its own plan names them."
       ],
       "validated_platforms": [
         "macos",
@@ -1251,11 +2274,12 @@
       "lock_images": true,
       "to_measure": [
         "Source: the vendor's npm package cline 3.0.77: the command is a script of the package, and its native program (bin/.cline) a second name (a hard link) of the platform package's. Both names are listed where npm keeps the packages of every project by default: a file is locked only when every name of it is known, and the package holds too many files for them to be searched for. With another npm folder the command is locked and the native program is not.",
-        "Measured on machines with Linux, macOS and Windows: the npm package and the desktop application. While locked neither started, and both started again after the release. Not measured: an update while they are locked.",
+        "Measured on machines with Linux, macOS and Windows: the npm package and the desktop application. While locked neither started, and both started again after the release. The npm package updated while it was locked was locked at the next look. Not measured: an update of the desktop application while it is locked.",
         "Windows: the command is a script of npm, which is not locked; the native program it starts is, as read on a machine: in the platform package inside the package.",
         "The editor extension runs in the editor's shared extension process: it has no program of its own to lock.",
         "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked.",
-        "The vendor's desktop application: its two programs were locked on a machine by the system account on Windows, on macOS (Cline.app) and on Linux (cline-app and cline-cli, which the Debian package puts in /usr/bin). It did not start, it started again after the release, and the permissions of each file were then what they had been. Not measured: the RPM package, whose path is taken to be the Debian one's, and an installation in another folder."
+        "The vendor's desktop application: its two programs were locked on a machine by the system account on Windows, on macOS (Cline.app) and on Linux (cline-app and cline-cli, which the Debian package puts in /usr/bin). It did not start, it started again after the release, and the permissions of each file were then what they had been. Not measured: the RPM package, whose path is taken to be the Debian one's, and an installation in another folder.",
+        "On every system: a copy of a program in a folder no entry names, and a script handed to its interpreter by name, are not locked. The stop ends them at each start, where its own plan names them."
       ],
       "validated_platforms": [
         "linux",
@@ -1392,7 +2416,8 @@
         "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release.",
         "Installed by bun: a file has a second name in bun's cache on Linux, and both are listed where bun keeps them (~/.bun), as read on a machine. On Windows the launcher bun puts in its folder of programs is refused, and what it starts is locked. On macOS bun copies its files, and only the installed ones are listed. Not measured: what bun makes of a locked file where it copies it for a project, and another BUN_INSTALL.",
         "Installed by pnpm: it is not locked. Its program has a name in the store of pnpm that is a checksum, and its command is a script whose path says nothing that another command of that name would not. The stop ends it at each start.",
-        "WinGet for every user of the computer (--scope machine): the folder is the one WinGet documents. Not measured."
+        "WinGet for every user of the computer (--scope machine): the folder is the one WinGet documents. Not measured.",
+        "On every system: a copy of a program in a folder no entry names, and a script handed to its interpreter by name, are not locked. The stop ends them at each start, where its own plan names them."
       ],
       "validated_platforms": [
         "linux",
@@ -1466,12 +2491,61 @@
       "lock_images": true,
       "to_measure": [
         "Sources: one installed macOS release and the Homebrew casks (the current download is named Grok Build.app, and its program Cursor); the files of the vendor's Linux package cursor 3.36.19; the vendor's installer of the terminal agent (cursor.com/install).",
-        "Measured on machines: the application on macOS, the Debian package, the Windows installations for one user and for every user, and the terminal agent on Linux and macOS, by the vendor's installer and by Homebrew. While locked none of them started; the program an update brought was locked at the next look; each started again after the release, with the permissions it had. Not measured: an update of the Windows installation for every user, nor one by Homebrew.",
+        "Measured on machines: the application on macOS, the Debian package, the Windows installations for one user and for every user, and the terminal agent on Linux and macOS, by the vendor's installer and by Homebrew. While locked none of them started; the program an update brought was locked at the next look; each started again after the release, with the permissions it had. Not measured: an update by Homebrew.",
         "Windows: both installations, for one user and for every user, were read on a machine (3.35 and 3.36).",
         "The Linux AppImage, which is wherever the user put it: its program runs from a read-only mount, and nothing is locked.",
         "The Fedora package: the path is taken to be the one of the Debian package.",
         "The terminal agent: on macOS and Linux its command is locked, the Node.js beside it is not, since a runtime is never locked. On Windows its command is a script for the command interpreter, which is not locked: the stop ends it at each start.",
-        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release."
+        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release.",
+        "On every system: a copy of a program in a folder no entry names, and a script handed to its interpreter by name, are not locked. The stop ends them at each start, where its own plan names them."
+      ],
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "grok": {
+      "entries": [
+        {
+          "commands": [
+            "grok",
+            "gork"
+          ],
+          "needles": [
+            "/.grok/bin/",
+            "/.grok/downloads/",
+            "/node_modules/@xai-official/grok/"
+          ],
+          "paths": [
+            "~/.grok/bin/grok-*",
+            "~/.grok/downloads/grok-*"
+          ],
+          "platforms": [
+            "linux",
+            "macos"
+          ]
+        },
+        {
+          "commands": [],
+          "needles": [
+            "/.grok/bin/"
+          ],
+          "paths": [
+            "~/.grok/bin/agent.exe",
+            "~/.grok/bin/gork.exe",
+            "~/.grok/bin/grok.exe"
+          ],
+          "platforms": [
+            "windows"
+          ]
+        }
+      ],
+      "lock_images": true,
+      "to_measure": [
+        "Measured on machines: the vendor's installation on Linux, macOS and Windows, and its npm package on Linux and macOS. While locked neither started; the program an update brought was locked at the next look; each started again after the release, with the permissions it had.",
+        "The program updates itself and can put a second copy in npm's own folder: where no entry names that folder, the copy starts once, is stopped, and is locked from then on. On Windows the npm package has no entry: the stop ends it at each start.",
+        "A program under another folder (GROK_BIN_DIR, GROK_HOME) is not known before it was seen running."
       ],
       "validated_platforms": [
         "linux",
@@ -1555,10 +2629,11 @@
         "Sources: the vendor's installation page (hermesagent.com/docs) and installer; the launchers its source writes (hermes_cli/_launchers.py); one older installed macOS release, whose launcher starts venv/bin/hermes.",
         "The launcher ~/.local/bin/hermes of a source installation starts the vendor's Python itself, and its path says nothing that another program of that name would not: it is refused and not locked.",
         "On Linux and macOS the lock held the background service back: the service manager did not get it started while locked, and it started after the release. On Windows the task the user can add for the login starts the vendor's Python itself, which is never locked: the stop ends it at each start.",
-        "Windows: the command of the vendor's installer and the vendor's package were locked on a machine by the system account: neither started, both started again after the release, and the access list of each file was then what it had been. The package was also removed while it was locked. Not measured: an update of the package while it is locked, and an installation with another HERMES_HOME.",
+        "Windows: the command of the vendor's installer and the vendor's package were locked on a machine by the system account: neither started, both started again after the release, and the access list of each file was then what it had been. The package was also removed while it was locked. The command was updated while it was locked, and the new one was locked at the next look. Not measured: an update of the package while it is locked, and an installation with another HERMES_HOME.",
         "The desktop application the installer builds in the source folder, on macOS and Linux.",
         "The files inside the Linux bundle and inside the macOS application.",
-        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release."
+        "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release.",
+        "On every system: a copy of a program in a folder no entry names, and a script handed to its interpreter by name, are not locked. The stop ends them at each start, where its own plan names them."
       ],
       "validated_platforms": [
         "linux",
@@ -1625,11 +2700,12 @@
       "lock_images": true,
       "to_measure": [
         "Sources: the vendor's npm package 2026.12.24 and installers (openclaw.ai/install.sh, install-cli.sh); the files of its Linux package 2026.12.23; the Homebrew cask for the name of the macOS application, whose program was not read.",
-        "The gateway a service manager starts runs the package's script with the script runtime: the lock does not hold it back, the stop does.",
-        "Windows: the place is where the vendor's installer put the application on a machine; it was locked, did not start, was released and started again. The npm package has no program of its own there: it is not locked.",
+        "No system is validated: on machines with Linux, macOS and Windows everything that has a program of its own was locked, and the agent still started. Its gateway is the package's script, which the service manager, or the command on Windows, hands to the script runtime, and a runtime is never locked. The stop ends it at each start.",
+        "Windows: the place is where the vendor's installer put the application on a machine; it was locked, did not start, was released and started again. The command is a script of npm, which the command interpreter reads and hands to the script runtime: there is no program to lock.",
         "An installation from the source repository, whose launcher in ~/.local/bin is refused.",
         "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release.",
-        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked."
+        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked.",
+        "On every system: a copy of a program in a folder no entry names, and a script handed to its interpreter by name, are not locked. The stop ends them at each start, where its own plan names them."
       ],
       "validated_platforms": []
     },
@@ -1693,11 +2769,12 @@
       "lock_images": true,
       "to_measure": [
         "Sources: the files of the vendor's Linux package 0.23.2; the Homebrew cask for the macOS application; the vendor's npm package @getpaseo/cli 0.23.2.",
-        "Measured on machines with Linux and macOS: the application and the npm package with its daemon. While locked neither started, and both started again after the release. Not measured: an update while they are locked.",
-        "The Linux AppImage.",
-        "Windows: the place is where the vendor's installer put the application on a machine; it was locked, did not start, was released and started again. The command is a script of npm, which is not locked.",
+        "Measured on machines with Linux and macOS: the application and the npm package with its daemon. While locked neither started, and both started again after the release. The npm package updated while it was locked was locked at the next look. Not measured: an update of the application while it is locked.",
+        "The Linux AppImage, which is wherever the user put it: its program runs from a read-only mount, and nothing is locked.",
+        "Windows is not validated: the application was locked on a machine, did not start, was released and started again, and the daemon still started. The command is a script of npm, which the command interpreter reads and hands to the script runtime: neither is locked. The stop ends it at each start.",
         "On macOS the applications were locked and released on machines whose System Integrity Protection was off. With it on, whether the system lets a privileged process change the permissions and the attributes of a file inside an application of another developer (App Management), with and without Full Disk Access, what it answers when it does not, and whether the signature of the application still verifies while locked and after the release.",
-        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked."
+        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked.",
+        "On every system: a copy of a program in a folder no entry names, and a script handed to its interpreter by name, are not locked. The stop ends them at each start, where its own plan names them."
       ],
       "validated_platforms": [
         "linux",
@@ -1728,10 +2805,11 @@
       "lock_images": true,
       "to_measure": [
         "Sources: the vendor's installer (pi.dev/install.sh) for the managed installation, and its npm package @earendil-works/pi-coding-agent 1.12.0.",
-        "Measured on machines with Linux and macOS: the managed installation and the npm package. While locked neither started, and both started again after the release. Not measured: an update while they are locked.",
-        "Windows has no entry: the npm package has no program of its own there.",
-        "A release unpacked by the user from the vendor's archive is wherever the user put it.",
-        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked."
+        "Measured on machines with Linux and macOS: the managed installation and the npm package. While locked neither started, and both started again after the release. Each was updated while it was locked, and the new program was locked at the next look.",
+        "Windows has no entry: the command is a script of npm, which the command interpreter reads and hands to the script runtime, and the package has no program of its own there. The stop ends it at each start.",
+        "A release unpacked by the user from the vendor's archive is wherever the user put it: it is not locked. The stop ends it at each start.",
+        "A copy installed by a package manager that keeps its files once and links them (pnpm, bun) has a name in that store: it is not locked.",
+        "On every system: a copy of a program in a folder no entry names, and a script handed to its interpreter by name, are not locked. The stop ends them at each start, where its own plan names them."
       ],
       "validated_platforms": [
         "linux",
@@ -2134,6 +3212,100 @@
         "The terminal agent (cursor-agent) runs on the Node.js of its own folder and is known by that folder: read in the vendor's installers for the three systems and in the Homebrew cask, and seen running on Linux. It is ended in the same stop as the editor; that stop was not measured. On Linux only the system account can read which program it runs.",
         "On Windows the editor is ended at once, without a request to quit: on one machine, with two releases of the editor and its default settings, an untitled document and an unsaved edit came back at the next start; work of the last second before the stop, notebooks and the chat input were not measured, and the editor's helper programs did not run there.",
         "On macOS the stop was measured on an application named Cursor.app and on the vendor's current download, Grok Build.app, whose program is still named Cursor."
+      ],
+      "validated_platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "grok": {
+      "host": [],
+      "include_privileged": false,
+      "separable": [
+        {
+          "names": [
+            "gork",
+            "grok",
+            "grok-linux-aarch64",
+            "grok-linux-x86_64",
+            "grok-native"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/.grok/bin/",
+            "/.grok/downloads/",
+            "/node_modules/@xai-official/grok/"
+          ],
+          "platforms": [
+            "linux"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "gork",
+            "grok",
+            "grok-macos-aarch64",
+            "grok-macos-x86_64",
+            "grok-native"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/.grok/bin/",
+            "/.grok/downloads/",
+            "/node_modules/@xai-official/grok/"
+          ],
+          "platforms": [
+            "macos"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "agent",
+            "gork",
+            "grok",
+            "grok-native"
+          ],
+          "path_excludes": [],
+          "path_needles": [
+            "/.grok/bin/",
+            "/node_modules/@xai-official/grok/"
+          ],
+          "platforms": [
+            "windows"
+          ],
+          "script_needles": [],
+          "titles": []
+        },
+        {
+          "names": [
+            "bun",
+            "node"
+          ],
+          "path_excludes": [],
+          "path_needles": [],
+          "platforms": [
+            "linux",
+            "macos",
+            "windows"
+          ],
+          "script_needles": [
+            "node_modules/@xai-official/grok/"
+          ],
+          "titles": []
+        }
+      ],
+      "signers": [],
+      "to_measure": [
+        "Seen running and stopped: the vendor's installation on Linux, macOS and Windows, and its npm package on Linux and macOS. The program that updates itself in the background was stopped too. Without an account, an agent at work was not seen.",
+        "On Linux and macOS the commands grok, agent and gork are links in ~/.grok/bin to one program, ~/.grok/downloads/grok-<system>-<processor>; on Windows they are copies in ~/.grok/bin. The npm package puts grok-<version> in ~/.grok/bin, or runs grok-native from its own folder.",
+        "A program under another folder (GROK_BIN_DIR on Windows, GROK_HOME) is not known.",
+        "The installer leaves the commands grok and agent to the terminal agent of Cursor where that one took them over: what then runs from ~/.grok/bin on Windows was not measured.",
+        "The npm package on Windows was not measured."
       ],
       "validated_platforms": [
         "linux",
@@ -2664,7 +3836,7 @@
       "title": "Investigate prompt-injection bait"
     }
   ],
-  "date": "December 31st 2026",
+  "date": "January 01th 2027",
   "delegation_markers": {
     "spawn_goal_keys": [
       "description",
@@ -3247,6 +4419,9 @@
       "CREDENTIAL",
       "PAT"
     ],
+    "env_key_words": [
+      "PAT"
+    ],
     "header_names": [
       "authorization"
     ],
@@ -3384,6 +4559,29 @@
         "match_substring": "gemini",
         "output": 5.0
       }
+    ]
+  },
+  "observed_instruction_paths": {
+    "config_directories": {
+      ".claude": "claude_code",
+      ".claude-plugin": "claude_code",
+      ".cline": "cline",
+      ".clinerules": "cline",
+      ".codex": "codex",
+      ".cursor": "cursor",
+      ".cursor-plugin": "cursor",
+      ".gemini": "gemini",
+      ".hermes": "hermes",
+      ".openclaw": "openclaw",
+      ".pi": "pi",
+      ".windsurf": "windsurf"
+    },
+    "instruction_subdirectories": [
+      "skills",
+      "commands",
+      "rules",
+      "agents",
+      "memories"
     ]
   },
   "print_mode_markers": {
@@ -3558,7 +4756,7 @@
       "per_marker": false
     }
   ],
-  "signature": "f8af8ed7cb51c1c0cb5a46ee4f8eca0b29b796eb2157e295114884a409a246f2",
+  "signature": "b5e9288d9e1500d2ac6ac5d2744495c97708bdb283182db83e1b741fa0b2d75b",
   "transcript_capture": {
     "creation_reorder_ms": 1000,
     "creation_time_slack_ms": 2000,
@@ -3944,6 +5142,7 @@
       "cline": "Cline",
       "codex": "Codex",
       "cursor": "Cursor",
+      "grok": "Grok",
       "hermes": "Hermes",
       "openclaw": "OpenClaw",
       "paseo": "Paseo",

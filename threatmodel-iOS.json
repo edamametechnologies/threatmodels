@@ -1,17 +1,17 @@
 {
-  "date": "April 11th 2025",
+  "date": "January 02th 2027",
   "extends": "none",
   "metrics": [
     {
       "description": [
         {
           "locale": "EN",
-          "summary": "You have one or more Mobile Device Management (MDM) profiles installed on your device. This means that your device is or can be remotely administered by a 3rd party. If this is your personal device, this is a grave threat and the profiles should be removed.",
+          "summary": "A Mobile Device Management (MDM) profile lets a third party administer your device remotely. iOS does not let an app check whether you have one. To check, open Settings > General > VPN & Device Management. On a personal device, remove any profile you do not recognize.",
           "title": "MDM profiles installed"
         },
         {
           "locale": "FR",
-          "summary": "Un ou plusieurs profils de gestion des appareils mobiles (MDM) sont installés sur votre appareil. Cela signifie que votre appareil est, ou peut être, administré à distance par un tiers. S'il s'agit de votre appareil personnel, il s'agit d'une grave menace et les profils doivent être supprimés.",
+          "summary": "Un profil MDM (gestion des appareils mobiles) permet à un tiers d'administrer votre appareil à distance. iOS ne permet pas à une application de savoir si vous en avez un. Vérifiez dans Réglages > Général > VPN et gestion de l'appareil. Sur un appareil personnel, supprimez tout profil que vous ne reconnaissez pas.",
           "title": "Profils MDM installés"
         }
       ],
@@ -501,5 +501,5 @@
     }
   ],
   "name": "threat model iOS",
-  "signature": "4694bfc61d7333737b3e747cec2f582eade48694d17467a47b0a026fad15bdd1"
+  "signature": "364f56d650f056234da3d3edba3bbe5becf8cf559f6122cf608076293cb38372"
 }

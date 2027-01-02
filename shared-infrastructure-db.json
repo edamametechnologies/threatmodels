@@ -1,5 +1,15 @@
 {
-  "date": "December 10th 2026",
+  "date": "December 31th 2026",
+  "shared_infrastructure_networks": [
+    8987,
+    21245,
+    38621,
+    45566,
+    58862,
+    59067,
+    139242,
+    202468
+  ],
   "shared_infrastructure_owners": [
     "akamai",
     "amazon",
@@ -18,5 +28,5 @@
     "microsoft",
     "stackpath"
   ],
-  "signature": "c262ec7c527bf188064680bbe715a39687aff11acd6290f2e9e181780aea7cc9"
+  "signature": "e8e8ffeb37ca4940895718197bc525dc0a5ea355c7ec3e781365dac17ec33bfc"
 }

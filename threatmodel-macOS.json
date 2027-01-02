@@ -1,5 +1,5 @@
 {
-  "date": "December 22th 2026",
+  "date": "December 31th 2026",
   "extends": "none",
   "metrics": [
     {
@@ -862,7 +862,7 @@
         "maxversion": 0,
         "minversion": 12,
         "system": "macOS",
-        "target": "printf '%s\\n' 'fdesetup hasinstitutionalrecoverykey | grep true' | /bin/bash"
+        "target": "printf '%s\\n' '# Without FileVault no recovery key opens the disk.' 'case \"$(fdesetup isactive 2>/dev/null)\" in *false*) exit 0 ;; esac' '' '# The answer decides, not a message fdesetup writes to stderr beside it.' 'case \"$(fdesetup hasinstitutionalrecoverykey 2>/dev/null)\" in' '  *true*) echo \"true\" ;;' '  *false*) ;;' '  *)' '    echo \"check could not tell: fdesetup gives no answer: $(fdesetup hasinstitutionalrecoverykey 2>&1 | head -n 1)\" >&2' '    exit 1' '    ;;' 'esac' | /bin/bash"
       },
       "metrictype": "bool",
       "name": "encrypted disk organizational recovery",
@@ -933,7 +933,7 @@
         "maxversion": 0,
         "minversion": 12,
         "system": "macOS",
-        "target": "printf '%s\\n' 'system_profiler SPHardwareDataType 2>/dev/null | grep -q '\"'\"'Virtual'\"'\"' ||' 'fdesetup isactive | grep false' | /bin/bash"
+        "target": "printf '%s\\n' '# The disk of a virtual machine is the host'\"'\"'s to encrypt.' 'system_profiler SPHardwareDataType 2>/dev/null | grep -q '\"'\"'Virtual'\"'\"' && exit 0' '' '# The answer decides, not a message fdesetup writes to stderr beside it.' 'case \"$(fdesetup isactive 2>/dev/null)\" in' '  *false*) echo \"false\" ;;' '  *true*) ;;' '  *)' '    echo \"check could not tell: fdesetup gives no answer: $(fdesetup isactive 2>&1 | head -n 1)\" >&2' '    exit 1' '    ;;' 'esac' | /bin/bash"
       },
       "metrictype": "bool",
       "name": "encrypted disk disabled",
@@ -3733,5 +3733,5 @@
     }
   ],
   "name": "threat model macOS",
-  "signature": "9bb6a726113919b28e9774ed5f1a5dbd3a4377fc4ca82e711cd3cd6c73ab69e0"
+  "signature": "c0f9ed6aaf70a52de5c76ecc9adddbd36722c4bee1b075c12ea49565b9ed4f3c"
 }

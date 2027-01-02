@@ -1,17 +1,17 @@
 {
-  "date": "April 11th 2025",
+  "date": "January 02th 2027",
   "extends": "none",
   "metrics": [
     {
       "description": [
         {
           "locale": "EN",
-          "summary": "You have one or more Mobile Device Management (MDM) profiles installed on your device. This means that your device is or can be remotely administered by a 3rd party. If this is your personal device, this is a grave threat and the profiles should be removed.",
+          "summary": "Mobile Device Management (MDM) lets a third party administer your device remotely. Android does not let an app check whether your device is managed. To check, look in Settings for a work profile and Device admin apps. On a personal device, remove any you do not recognize.",
           "title": "MDM profiles installed"
         },
         {
           "locale": "FR",
-          "summary": "Un ou plusieurs profils de gestion des appareils mobiles (MDM) sont installés sur votre appareil. Cela signifie que votre appareil est, ou peut être, administré à distance par un tiers. S'il s'agit de votre appareil personnel, il s'agit d'une grave menace et les profils doivent être supprimés.",
+          "summary": "Le MDM (gestion des appareils mobiles) permet à un tiers d'administrer votre appareil à distance. Android ne permet pas à une application de le détecter. Cherchez dans Paramètres un profil professionnel et des applis d'administration. Sur un appareil personnel, supprimez ce que vous ne connaissez pas.",
           "title": "Profils MDM installés"
         }
       ],
@@ -363,12 +363,12 @@
       "description": [
         {
           "locale": "EN",
-          "summary": "This app is not up to date. Applications are constantly updated to fix potential security issues. It's your best interest to get updates as soon as you can through automatic updates.",
+          "summary": "Google Play offers a newer version of EDAMAME for this device. Updates fix security issues: update EDAMAME in Google Play, and turn on automatic updates to get them as soon as they are available.",
           "title": "App is not up to date"
         },
         {
           "locale": "FR",
-          "summary": "Cette application n'est pas à jour. Les applications sont constamment mises à jour pour résoudre les problèmes de sécurité potentiels. Il est dans votre intérêt d'obtenir les mises à jour dès que possible grâce aux mises à jour automatiques.",
+          "summary": "Google Play propose une version plus récente d'EDAMAME pour cet appareil. Les mises à jour corrigent des problèmes de sécurité : mettez EDAMAME à jour dans Google Play, et activez les mises à jour automatiques pour les recevoir dès leur disponibilité.",
           "title": "Application pas à jour"
         }
       ],
@@ -432,13 +432,13 @@
       "description": [
         {
           "locale": "EN",
-          "summary": "Your operating system is not up to date, please upgrade it to get the latest security patches.",
-          "title": "Your OS is not up to date"
+          "summary": "Your device's Android security patch level is more than 120 days old. Install the latest system update from your device's settings. If none is offered, your device may no longer receive security updates from its manufacturer: consider replacing it.",
+          "title": "Your Android security patches are out of date"
         },
         {
           "locale": "FR",
-          "summary": "Votre système d'exploitation n'est pas à jour, veuillez procéder à sa mise à niveau afin d'obtenir les derniers correctifs de sécurité.",
-          "title": "Votre OS n'est pas à jour"
+          "summary": "Le niveau de correctif de sécurité Android de votre appareil date de plus de 120 jours. Installez la dernière mise à jour du système depuis les paramètres de votre appareil. Si aucune n'est proposée, votre appareil ne reçoit peut-être plus de mises à jour de sécurité de son fabricant : envisagez de le remplacer.",
+          "title": "Les correctifs de sécurité Android ne sont pas à jour"
         }
       ],
       "dimension": "system integrity",
@@ -449,7 +449,7 @@
         "maxversion": 0,
         "minversion": 11,
         "system": "Android",
-        "target": "latestos_check"
+        "target": "latestos_check --max-patch-age-days 120"
       },
       "metrictype": "bool",
       "name": "latest os",
@@ -643,12 +643,12 @@
       "description": [
         {
           "locale": "EN",
-          "summary": "Google Play Protect is disabled on your device. Enable Play Protect to improve security against harmful apps.",
+          "summary": "If Google Play Protect is off, harmful apps may go unnoticed. Android does not let an app read this setting directly. To check, open Google Play Store, tap your profile icon, then Play Protect > Settings, and make sure Scan apps with Play Protect is on.",
           "title": "Play Protect disabled"
         },
         {
           "locale": "FR",
-          "summary": "Google Play Protect est désactivé sur votre appareil. Activez Play Protect pour améliorer la sécurité contre les applications nuisibles.",
+          "summary": "Si Google Play Protect est désactivé, des applications nuisibles peuvent passer inaperçues. Android ne permet pas à une application de lire directement ce réglage. Dans Google Play Store, icône de profil > Play Protect > Paramètres, vérifiez que l'option Analyser les applications avec Play Protect est activée.",
           "title": "Play Protect désactivé"
         }
       ],
@@ -784,5 +784,5 @@
     }
   ],
   "name": "threat model Android",
-  "signature": "9006c92c7c9f283dfc9fc744fb2292d2a0d4510a27b2439ba38885c26ae1eec2"
+  "signature": "7483a4dd0cd214ca04d563cd6e74d98b0e498149317b9cbd6e8f405d09e749ca"
 }
