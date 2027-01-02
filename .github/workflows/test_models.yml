@@ -259,9 +259,9 @@ jobs:
           else
             echo "gitlab unreachable; falling back to dl-cdn apk-tools-static"
             BASE="https://dl-cdn.alpinelinux.org/alpine/v3.21/main/${ARCH}"
-            PKG=$(curl -fsSL --max-time 60 "$BASE/" | grep -oE 'apk-tools-static-[0-9.]+-r[0-9]+\.apk' | sort -V | tail -1)
+            PKG=$(curl -fsSL --retry 5 --retry-delay 5 --max-time 60 "$BASE/" | grep -oE 'apk-tools-static-[0-9.]+-r[0-9]+\.apk' | sort -V | tail -1)
             [[ -n "$PKG" ]] || { echo "no apk-tools-static package found on dl-cdn for $ARCH"; exit 1; }
-            curl -fsSL --max-time 180 -o "$RUNNER_TEMP/apk-tools-static.apk" "$BASE/$PKG"
+            curl -fsSL --retry 5 --retry-delay 5 --max-time 180 -o "$RUNNER_TEMP/apk-tools-static.apk" "$BASE/$PKG"
             ( cd "$RUNNER_TEMP" && (tar -xzf apk-tools-static.apk sbin/apk.static 2>/dev/null || true) )
             [[ -s "$RUNNER_TEMP/sbin/apk.static" ]] || { echo "failed to extract sbin/apk.static from $PKG"; exit 1; }
             mv "$RUNNER_TEMP/sbin/apk.static" "$OUT"

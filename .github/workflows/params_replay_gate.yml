@@ -15,6 +15,13 @@ name: Params replay gate
 # older core skipping an entry is reported, not blocking: its replay grades
 # what such a client keeps.
 #
+# A new agent, or a change in which agents can be stopped, is something no
+# replay grades. Such a pull request passes when its description names a lab
+# result (one line, `Lab-result: <name>`): a record in edamame_core that says,
+# for exactly these files, what was measured. It answers for those keys only;
+# a name that does not hold fails the check, and what it lets through is
+# printed. After editing the description, run this check again.
+#
 # The replay runs in the edamame_core repository (its workflow
 # params_replay.yml, one run per core), where the corpora and the detector
 # live; this job starts the runs, checks that each answer comes from that
@@ -47,6 +54,10 @@ on:
         description: "Commit or ref holding the published files"
         required: false
         default: "main"
+      lab_result:
+        description: "Name of the lab result, for a new agent or a change in which agents can be stopped"
+        required: false
+        default: ""
 
 concurrency:
   group: params-replay-gate-${{ github.event.pull_request.number || github.ref }}
@@ -56,6 +67,7 @@ permissions:
   contents: read
   checks: read
   actions: read
+  pull-requests: read
 
 env:
   CORE_REPOSITORY: edamametechnologies/edamame_core
@@ -150,6 +162,36 @@ jobs:
           echo "::error::This pull request comes from a fork and changes a detection params file. The replay gate needs this repository's secrets, which a fork's pull request does not get. Push the change to a branch of this repository and open the pull request from there."
           exit 1
 
+      # The description as it is now, not as it was when the event fired: a
+      # name added later counts at the next run of this check. The name only
+      # points to the record; edamame_core checks what the record says.
+      - name: Lab result the pull request names
+        id: lab
+        if: env.FORK != 'true' && steps.scope.outputs.changed != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          LAB_INPUT: ${{ inputs.lab_result }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$PULL_REQUEST" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST" --jq '.body // ""' > "$RUNNER_TEMP/description.txt"
+            names=$(tr -d '\r`' < "$RUNNER_TEMP/description.txt" \
+              | sed -nE 's/^[[:space:]]*Lab-result:[[:space:]]*(.*[^[:space:]])[[:space:]]*$/\1/p' | sort -u)
+          else
+            names="$LAB_INPUT"
+          fi
+          if [[ -z "$names" ]]; then
+            echo "No lab result is named."
+          elif [[ ! "$names" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]{1,60}$ ]]; then
+            echo "::error::Name one lab result, <YYYY-MM-DD>-<words> in lower case: Lab-result: <name>"
+            exit 1
+          else
+            echo "Lab result named: $names"
+          fi
+          echo "name=$names" >> "$GITHUB_OUTPUT"
+
       - name: Start the legs in edamame_core
         id: dispatch
         if: env.FORK != 'true' && steps.scope.outputs.changed != ''
@@ -158,12 +200,15 @@ jobs:
           GH_TOKEN: ${{ secrets.DEV_GITHUB_TOKEN }}
           CANDIDATE: ${{ steps.scope.outputs.candidate }}
           BASELINE: ${{ steps.scope.outputs.baseline }}
+          LAB_RESULT: ${{ steps.lab.outputs.name }}
         run: |
           set -euo pipefail
+          named=()
+          [[ -z "$LAB_RESULT" ]] || named=(-f lab_result="$LAB_RESULT")
           for leg in $LEGS; do
             request="tm-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${leg}"
             gh workflow run "$CORE_WORKFLOW" -R "$CORE_REPOSITORY" --ref main \
-              -f leg="$leg" -f candidate_ref="$CANDIDATE" -f baseline_ref="$BASELINE" -f request_id="$request"
+              -f leg="$leg" -f candidate_ref="$CANDIDATE" -f baseline_ref="$BASELINE" -f request_id="$request" "${named[@]}"
             echo "started the $leg leg ($request)"
           done
 
@@ -228,6 +273,7 @@ jobs:
         shell: python3 {0}
         env:
           CHANGED: ${{ steps.scope.outputs.changed }}
+          LAB_RESULT: ${{ steps.lab.outputs.name }}
           CANDIDATE: ${{ steps.scope.outputs.candidate }}
           BASELINE: ${{ steps.scope.outputs.baseline }}
           RELEASE_CONCLUSION: ${{ steps.wait.outputs.release_conclusion }}
@@ -295,6 +341,21 @@ jobs:
                   ok = False
                   lines.append("- The replay passed, but its run did not succeed (the runner's own gate, "
                                "or the infrastructure): see the edamame_core run.")
+              # What a lab result let through is printed, and it is the one this
+              # pull request named: a leg that used another, or that used one
+              # nobody named, is not accepted.
+              lab = summary.get("lab_result") or {}
+              if lab.get("let_through"):
+                  if not os.environ.get("LAB_RESULT") or lab.get("name") != os.environ["LAB_RESULT"]:
+                      ok = False
+                      problems.append("the leg used a lab result this change does not name")
+                      lines.append(f"- **Not accepted**: {problems[-1]}.")
+                  lines.append(f"- No replay grades these keys; lab result `{safe(lab.get('name', ''))}` "
+                               f"({safe(lab.get('at', ''))}) lets them through:")
+                  for item in lab["let_through"]:
+                      where = ", ".join(safe(p) for p in item.get("measured", []))
+                      lines.append(f"  - `{safe(item.get('key', ''))}`: "
+                                   + (f"measured on {where}" if where else "it acts on no platform more than before"))
               if not problems:
                   graded |= set(summary.get("graded_files", []))
               for kind, count in sorted(summary.get("blocking", {}).items()):
@@ -311,6 +372,8 @@ jobs:
                   elif item.get("kind") == "entries_skipped":
                       text += (f": {safe(item.get('count', ''))} entries a client of this core cannot read "
                                f"and skips ({safe(item.get('class', ''))} list)")
+                  elif item.get("kind") == "lab_result_refused":
+                      text += f": the lab result named does not count: {safe(item.get('reason', ''))}"
                   else:
                       text += f": not graded ({safe(item.get('reason', ''))})"
                   lines.append(f"- {text}")

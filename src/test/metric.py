@@ -21,6 +21,9 @@ def record_progress(line):
         os.fsync(progress.fileno())
 
 
+# What a check writes to stderr, with a non-zero exit, where it measured nothing
+COULD_NOT_TELL = "check could not tell: "
+
 # Path to the Rust test binary (relative to threatmodels root)
 RUST_BINARY_NAME = "run_cli_test.exe" if platform.system() == "Windows" else "run_cli_test"
 RUST_BINARY_PATH = (Path("src/test/target/release") / RUST_BINARY_NAME).absolute()
@@ -87,7 +90,13 @@ class Metric(object):
             # Execute the target
             self.execute_target(target_type)
         except (subprocess.TimeoutExpired, TargetExecutionError) as e:
-            self.log("error", f"{target_type}: {e}")
+            reason = could_not_tell_reason(e)
+            if (target_type == "implementation" and reason is not None
+                    and self.should_ignore(self.info['name'], 'could_not_tell')):
+                self.log("warning", f"{target_type}: nothing to measure on "
+                                    f"this machine ({reason})")
+            else:
+                self.log("error", f"{target_type}: {e}")
             return False
 
         return True
@@ -296,7 +305,7 @@ class Metric(object):
 
         if not self.implementation_tests():
             self.log("info", "Skipping other tests because implementation "
-                             "failed")
+                             "gave no result")
             return False
 
         if implementation_only:
@@ -364,6 +373,25 @@ def is_error(result):
         the error status of the result
     '''
     return result.returncode != 0 and result.stderr != ""
+
+
+def could_not_tell_reason(error):
+    '''
+    Return why a check could not measure anything on this machine, or None
+    when the error is another one. Such a check answers nothing on stdout and
+    one line that starts with COULD_NOT_TELL on stderr.
+
+    Parameter:
+        error: the exception execute_target raised
+    '''
+    if not isinstance(error, TargetExecutionError):
+        return None
+    result = error.args[0]
+    answer = result.stderr.strip()
+    if (result.stdout.strip() or "\n" in answer
+            or not answer.startswith(COULD_NOT_TELL)):
+        return None
+    return answer[len(COULD_NOT_TELL):]
 
 
 def need_remediation_logic(result, platform):

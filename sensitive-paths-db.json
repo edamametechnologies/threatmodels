@@ -60,8 +60,17 @@
     "/.config/bitwarden/",
     "/.cline/data/secrets.json",
     "/.cline/data/settings/providers.json$",
+    "/.cline/data/settings/providers.json.bak$",
+    "/.cline/data/settings/providers.json~$",
+    "/.cline/data/settings/providers.json.old$",
     "/.cline/data/settings/cline_mcp_settings.json$",
+    "/.cline/data/settings/cline_mcp_settings.json.bak$",
+    "/.cline/data/settings/cline_mcp_settings.json~$",
+    "/.cline/data/settings/cline_mcp_settings.json.old$",
     "/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json$",
+    "/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json.bak$",
+    "/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json~$",
+    "/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json.old$",
     "/.paseo/local-credential",
     "/.paseo/daemon-keypair.json",
     "/.paseo/client-keypair.json",
@@ -116,7 +125,7 @@
     "open_ttl_secs": 900,
     "windows_profile_marker": "\\users\\"
   },
-  "date": "December 23th 2026",
+  "date": "December 31th 2026",
   "fim_excluded_path_patterns": [
     "/target/debug/",
     "/target/release/",
@@ -232,8 +241,17 @@
     "cline": [
       "/.cline/data/secrets.json",
       "/.cline/data/settings/providers.json$",
+      "/.cline/data/settings/providers.json.bak$",
+      "/.cline/data/settings/providers.json~$",
+      "/.cline/data/settings/providers.json.old$",
       "/.cline/data/settings/cline_mcp_settings.json$",
-      "/globalstorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json$"
+      "/.cline/data/settings/cline_mcp_settings.json.bak$",
+      "/.cline/data/settings/cline_mcp_settings.json~$",
+      "/.cline/data/settings/cline_mcp_settings.json.old$",
+      "/globalstorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json$",
+      "/globalstorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json.bak$",
+      "/globalstorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json~$",
+      "/globalstorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json.old$"
     ],
     "cloud_storage": [
       "/.config/rclone/",
@@ -433,7 +451,7 @@
       "/AppData/Roaming/containers/auth.json"
     ]
   },
-  "signature": "958fd199f488fc4a8cb81178b551b0512ba3caff1b7dabd33a4205445fe50237",
+  "signature": "be42fc5401aeb7d38ee3b7088da3a71267be002af6e2994af4a113cb40edd1e1",
   "watch_roots": {
     "common_home_relative": [
       ".ssh",
@@ -460,6 +478,15 @@
       "AppData/Roaming",
       "AppData/Local"
     ]
+  },
+  "watch_roots_ci": {
+    "common_home_relative": [
+      ".cursor",
+      ".claude"
+    ],
+    "linux_home_relative": [],
+    "macos_home_relative": [],
+    "windows_home_relative": []
   },
   "watch_roots_early_drop": {
     "common_home_relative": [],

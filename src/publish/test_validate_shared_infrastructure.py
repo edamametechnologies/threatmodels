@@ -169,6 +169,11 @@ class ValidatorCommand(unittest.TestCase):
                 data["shared_infrastructure_owners"].append(value)
             return mutate
 
+        def networks(value):
+            def mutate(data):
+                data["shared_infrastructure_networks"] = value
+            return mutate
+
         def drop(key):
             def mutate(data):
                 del data[key]
@@ -190,6 +195,11 @@ class ValidatorCommand(unittest.TestCase):
             "an entry without a word": (entry("---"), "no letter or digit"),
             "a duplicate": (entry("fastly"), "twice"),
             "no list": (drop("shared_infrastructure_owners"), "shared_infrastructure_owners"),
+            "networks not a list": (networks("8987"), "must be a list"),
+            "a network by name": (networks(["AS8987"]), "not an AS number"),
+            "network zero": (networks([0]), "not an AS number"),
+            "a network twice": (networks([8987, 8987]), "twice"),
+            "no networks": (drop("shared_infrastructure_networks"), "shared_infrastructure_networks"),
             "no date": (drop("date"), "date"),
             "an unknown key": (extra, "unexpected"),
         }

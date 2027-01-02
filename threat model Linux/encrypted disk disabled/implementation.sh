@@ -27,8 +27,9 @@ elif [ "$(uname -m)" = "aarch64" ]; then
         [ "$virt_type" != "none" ] && [ -n "$virt_type" ] && is_virtual="yes"
     fi
 else
-    # Debian/Ubuntu x86_64: virt-what available
-    apt install virt-what -y > /dev/null 2>&1
+    # Debian/Ubuntu x86_64: virt-what available. apt holds dpkg's lock while
+    # it runs, also when there is nothing to install: only when it is missing.
+    command -v virt-what >/dev/null 2>&1 || apt install virt-what -y > /dev/null 2>&1
     [ -n "$(virt-what 2>/dev/null)" ] && is_virtual="yes"
 fi
 

@@ -752,6 +752,73 @@ def validate_lanscan_profiles(filename: str) -> None:
 #     pub signature: String,
 #     pub timestamp: String,
 # }
+def _repeated(values: list) -> list:
+    """The values a list holds more than once, each named once."""
+    return sorted({value for value in values if values.count(value) > 1}, key=str)
+
+
+# Files a program writes from a public source: a value listed twice there is
+# the source's, and changes nothing for the clients.
+GENERATED_FILES = ('blacklist', 'lanscan')
+
+
+def refuse_repeats(filename: str) -> None:
+    """No key twice in an object, and no text or object twice in a list.
+
+    JSON readers keep the last of two equal keys, so the first is lost without
+    a word; the second of two equal entries is dead weight, or the entry
+    somebody meant to change.
+    """
+    def one_key_each(pairs):
+        keys = [key for key, _ in pairs]
+        if len(set(keys)) != len(keys):
+            raise ValueError(f"Key given twice in one object: {_repeated(keys)}")
+        return dict(pairs)
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                walk(inner, f"{path}.{key}" if path else key)
+        elif isinstance(value, list):
+            texts = [entry if isinstance(entry, str) else json.dumps(entry, sort_keys=True)
+                     for entry in value if isinstance(entry, (str, dict))]
+            if len(set(texts)) != len(texts):
+                raise ValueError(f"'{path}' lists twice: {_repeated(texts)}")
+            for i, entry in enumerate(value):
+                walk(entry, f"{path}[{i}]")
+
+    with open(filename, 'r', encoding="utf-8") as file:
+        data = json.load(file, object_pairs_hook=one_key_each)
+    if not os.path.basename(filename).startswith(GENERATED_FILES):
+        walk(data, '')
+
+
+# The argument of Android's latest-OS check, which 2.4.0 and later clients
+# need: without it the check cannot tell on any device.
+ANDROID_PATCH_AGE_TARGET = re.compile(r"latestos_check --max-patch-age-days ([1-9][0-9]{0,3})")
+
+
+def android_patch_age_problem(metrics: list):
+    """What is wrong with Android's latest-OS check, or None.
+
+    Exactly one check runs `latestos_check`, it names how old the security
+    patches may be (1 to 3650 days), and each summary states that number.
+    """
+    checks = [metric for metric in metrics
+              if metric['implementation']['target'].split(' ')[0] == 'latestos_check']
+    if len(checks) != 1:
+        return f"{len(checks)} checks run latestos_check, expected one"
+    target = checks[0]['implementation']['target']
+    named = ANDROID_PATCH_AGE_TARGET.fullmatch(target)
+    if named is None or int(named[1]) > 3650:
+        return f"'{target}' does not name a patch age of 1 to 3650 days"
+    for description in checks[0]['description']:
+        numbers = re.findall(r"[0-9]+", description['summary'])
+        if set(numbers) != {named[1]}:
+            return f"the {description['locale']} summary does not state {named[1]} days: {numbers}"
+    return None
+
+
 def validate_threat_model(filename: str) -> None:
     allowed_keys_threat_metric_json = {
         'name', 'metrictype', 'dimension', 'severity', 'scope',
@@ -773,6 +840,16 @@ def validate_threat_model(filename: str) -> None:
 
     if set(data.keys()) != allowed_keys_threat_metrics_json:
         raise ValueError(f"Unexpected keys [{data.keys()}] in JSON data at root")
+
+    # Clients key a check by its name: of two with one name, one is lost.
+    names = [metric.get('name') for metric in data['metrics']]
+    if len(set(names)) != len(names):
+        raise ValueError(f"Two checks have the name {_repeated(names)}")
+
+    if os.path.basename(filename) == 'threatmodel-Android.json':
+        problem = android_patch_age_problem(data['metrics'])
+        if problem:
+            raise ValueError(f"Android's latest-OS check: {problem}")
 
     # Header checks
     _validate_date_string(data.get('date'), 'threatmodel')
@@ -1450,6 +1527,7 @@ def validate_whitelist(filename: str) -> None:
 #     pub date: String,
 #     pub signature: String,
 #     pub shared_infrastructure_owners: Vec<String>,
+#     pub shared_infrastructure_networks: Vec<u32>,
 # }
 # The list is a guard: an address entry of a whitelist never covers a named
 # destination whose AS owner contains one of its keywords, and the learner
@@ -1530,8 +1608,23 @@ def owner_keyword_problem(entry):
     return None
 
 
+def validate_as_numbers(value, key_name: str) -> None:
+    """A list of AS numbers: 32-bit, not zero, ascending, none twice."""
+    if not isinstance(value, list):
+        raise ValueError(f"'{key_name}' must be a list")
+    previous = 0
+    for i, number in enumerate(value):
+        if isinstance(number, bool) or not isinstance(number, int) or not 0 < number < 2**32:
+            raise ValueError(f"{key_name}[{i}] ({number!r}) is not an AS number")
+        if number <= previous:
+            raise ValueError(f"{key_name}[{i}] ({number}) is not in ascending order, or is listed twice")
+        previous = number
+
+
 def validate_shared_infrastructure(filename: str) -> None:
-    required_top_keys = {'date', 'signature', 'shared_infrastructure_owners'}
+    required_top_keys = {
+        'date', 'signature', 'shared_infrastructure_owners', 'shared_infrastructure_networks',
+    }
 
     with open(filename, 'r', encoding="utf-8") as file:
         data = json.load(file)
@@ -1572,6 +1665,8 @@ def validate_shared_infrastructure(filename: str) -> None:
         if entry in seen:
             raise ValueError(f"{where} ({entry!r}) is listed twice")
         seen.add(entry)
+    # The shared networks whose name holds none of the keywords.
+    validate_as_numbers(data['shared_infrastructure_networks'], 'shared_infrastructure_networks')
 
     print("Shared infrastructure validation successful")
 
@@ -1721,7 +1816,8 @@ def validate_sensitive_paths(filename: str) -> None:
     """Validate sensitive-paths-db.json structure."""
     allowed_top_keys = {
         'date', 'signature', 'common_patterns', 'platform_patterns', 'labels',
-        'watch_roots', 'watch_roots_early_drop', 'fim_excluded_path_patterns',
+        'watch_roots', 'watch_roots_ci', 'watch_roots_early_drop',
+        'fim_excluded_path_patterns',
         'fim_forbidden_watch_roots', 'credential_opens',
     }
 
@@ -1799,30 +1895,34 @@ def validate_sensitive_paths(filename: str) -> None:
                     f"(no leading '/' and no backslashes); got '{p}'"
                 )
 
+    # watch_roots_ci: the watch roots, by the same per-platform keys, a CI
+    # file monitor watches beside its workspace and temp directories (the
+    # agents' own configuration). Each entry must be a watch root.
     # watch_roots_early_drop: the watch roots, by the same per-platform keys,
     # whose events the FIM watcher keeps only when sensitive, temp or
     # catalog-labelled (the generic per-user application-data trees). Every
     # other watch root keeps all its events. Each entry must be a watch root.
-    early = data['watch_roots_early_drop']
-    if not isinstance(early, dict):
-        raise ValueError("'watch_roots_early_drop' must be a dict")
-    actual_early_keys = set(early.keys())
-    if actual_early_keys != allowed_watch_root_keys:
-        unexpected = actual_early_keys - allowed_watch_root_keys
-        missing = allowed_watch_root_keys - actual_early_keys
-        raise ValueError(
-            f"Unexpected keys {unexpected}, missing keys {missing} in 'watch_roots_early_drop'"
-        )
-    for key, paths in early.items():
-        if not isinstance(paths, list):
-            raise ValueError(f"watch_roots_early_drop['{key}'] must be a list")
-        for i, p in enumerate(paths):
-            if not isinstance(p, str):
-                raise ValueError(f"watch_roots_early_drop['{key}'][{i}] must be a string")
-            if p not in data['watch_roots'][key]:
-                raise ValueError(
-                    f"watch_roots_early_drop['{key}'][{i}] '{p}' is not in watch_roots['{key}']"
-                )
+    for field in ('watch_roots_ci', 'watch_roots_early_drop'):
+        roots = data[field]
+        if not isinstance(roots, dict):
+            raise ValueError(f"'{field}' must be a dict")
+        actual_root_keys = set(roots.keys())
+        if actual_root_keys != allowed_watch_root_keys:
+            unexpected = actual_root_keys - allowed_watch_root_keys
+            missing = allowed_watch_root_keys - actual_root_keys
+            raise ValueError(
+                f"Unexpected keys {unexpected}, missing keys {missing} in '{field}'"
+            )
+        for key, paths in roots.items():
+            if not isinstance(paths, list):
+                raise ValueError(f"{field}['{key}'] must be a list")
+            for i, p in enumerate(paths):
+                if not isinstance(p, str):
+                    raise ValueError(f"{field}['{key}'][{i}] must be a string")
+                if p not in data['watch_roots'][key]:
+                    raise ValueError(
+                        f"{field}['{key}'][{i}] '{p}' is not in watch_roots['{key}']"
+                    )
 
     # fim_excluded_path_patterns: substring patterns used by the FIM watcher to
     # short-circuit hashing/store-insert for known build-tool churn (cargo
@@ -2158,6 +2258,9 @@ def validate_cve_detection_params(filename: str) -> None:
         'ci_workspace_path_patterns',
         'keychain_transactional_filename_patterns',
         'benign_temp_artifact_suffixes',
+        'transient_write_artifact_suffixes',
+        'credential_document_suffixes',
+        'macos_user_temp_app_mount_directories',
         'application_storage_patterns',
         'credential_store_patterns',
         'trusted_credential_helpers',
@@ -2193,6 +2296,13 @@ def validate_cve_detection_params(filename: str) -> None:
         'secret_content_powershell_probe_read_verbs',
         'secret_content_signatures',
         'evidence_weights',
+        'evidence_score_bands',
+        # 2.4.3: names and path shapes the detector and the divergence engine
+        # match against, which earlier clients carry in their code.
+        'path_shapes',
+        'divergence_process_places',
+        'credential_helper_platform_shapes',
+        'network_owner_numbers',
         # ARCH-4 literal migration (AUDIT-2026-08 Inc 7): suppression-relevant
         # matcher lists moved out of hardcoded edamame_core tables.
         'system_binary_path_roots',
@@ -2245,6 +2355,10 @@ def validate_cve_detection_params(filename: str) -> None:
         'routine_platform_asns',
         'ownership_lock_file_names',
         'claimed_app_data_roots',
+        # 2.4.3: the same, for the browsers' other release channels (beta,
+        # developer, canary) and for Vivaldi and Opera. Read together with
+        # claimed_app_data_roots by 2.4.3 and later.
+        'claimed_browser_channel_roots',
         # 2.3.3: the directories a store owned by lock may never be (the
         # homes, the volume roots, their top-level directories, the shared
         # application-data roots). Read by 2.3.3+ only.
@@ -2490,6 +2604,22 @@ def validate_cve_detection_params(filename: str) -> None:
         # remote end to run: the session that serves a clone, fetch or push.
         'git_ssh_parent_process_names',
         'git_ssh_remote_commands',
+        # The sign-in to a Git host over SSH (`ssh -T git@github.com`): Git
+        # for Windows' client, the options and configuration keys of a plain
+        # connection, the hosts and the most it sends.
+        'git_host_ssh_sign_in',
+        # A service of the operating system that keeps its accounts in the
+        # login store and talks to the vendor of the system only: the vendor's
+        # networks and service names, the programs that carry what others hand
+        # them, the store's own files.
+        'platform_service_vendor_egress',
+        # Tools that write into the temp folder what they were handed: copying
+        # tools, the system's downloaders, the endings of a program.
+        'temp_write_tools',
+        # How the divergence engine reads the hosts a project's own
+        # instruction files name: the switch, the bounds, the words of a line
+        # that forbids, the port of a URL by scheme.
+        'project_instruction_hosts',
         # A CLI's own SQLite sidecars in its credential cache directory
         # (dirs and suffixes): the database's journal, not a credential.
         'credential_cache_sqlite_sidecars',
@@ -2522,6 +2652,9 @@ def validate_cve_detection_params(filename: str) -> None:
         # The per-process destination history: its time windows and counts,
         # its size bounds, and the name lists it reads.
         'destination_history',
+        # Which services the readers of each class of credential file reach on
+        # a computer: what is recorded, for how long, and its mode.
+        'credential_destinations',
         # The product images that may launch the checks a file monitor takes
         # over from them (Windows): names, and prefixes below the machine's
         # Program Files directory, which only an administrator writes.
@@ -2538,6 +2671,7 @@ def validate_cve_detection_params(filename: str) -> None:
         # (`timeout`, `env`, `sudo`, ...), with each one's options: the
         # lineage reader reads the program they run.
         'precommand_wrappers',
+        'inline_code_interpreters',
     }
     allowed_check_keys = {'severity', 'description', 'reference'}
     # Corroboration Risk Score signal weights. Every key is required so a
@@ -2973,6 +3107,72 @@ def validate_cve_detection_params(filename: str) -> None:
                     f"{key_name}['{weight_key}'] must be 0.0: it is calibrated only "
                     "together with a core release made for it"
                 )
+
+    def validate_match_texts(value, key_name: str, lists, texts, may_be_empty=False) -> None:
+        # Texts a client compares with a lower-cased, `/`-separated path or
+        # name. An empty one would match everything, and one with a capital
+        # letter or a backslash nothing.
+        if not isinstance(value, dict) or set(value) != set(lists) | set(texts):
+            raise ValueError(f"{key_name} must have the keys {sorted(set(lists) | set(texts))}")
+        for sub in sorted(lists):
+            validate_string_list(value[sub], f"{key_name}['{sub}']")
+            if not value[sub] and not may_be_empty:
+                raise ValueError(f"{key_name}['{sub}'] must be non-empty")
+            if len(set(value[sub])) != len(value[sub]):
+                raise ValueError(f"{key_name}['{sub}'] has duplicate entries")
+        for sub in sorted(set(lists) | set(texts)):
+            for text in value[sub] if sub in lists else [value[sub]]:
+                if not isinstance(text, str) or len(text.strip()) < 1 or text != text.strip():
+                    raise ValueError(f"{key_name}['{sub}'] has an empty or padded text")
+                if text != text.lower() or '\\' in text:
+                    raise ValueError(f"{key_name}['{sub}']: '{text}' must be lower-case with '/' separators")
+
+    def validate_evidence_score_bands(value, key_name: str) -> None:
+        # The grade a score is worth: below `kept_from` no finding, below
+        # `high_from` LOW, below `critical_from` HIGH, and CRITICAL from there
+        # when the attack weights reach `critical_min_attack_weight`. A score
+        # lies in [-1, 1]; a band out of order would skip a grade.
+        validate_exact_keys(value, key_name, {
+            'kept_from', 'high_from', 'critical_from', 'critical_min_attack_weight',
+        })
+        for band, bound in value.items():
+            if isinstance(bound, bool) or not isinstance(bound, (int, float)):
+                raise ValueError(f"{key_name}['{band}'] must be a number")
+        if not 0.0 < value['kept_from'] < value['high_from'] < value['critical_from'] <= 1.0:
+            raise ValueError(
+                f"{key_name}: kept_from, high_from and critical_from must rise, within (0, 1]"
+            )
+        if not 0.0 <= value['critical_min_attack_weight'] <= 1000.0:
+            raise ValueError(f"{key_name}['critical_min_attack_weight'] must be within [0, 1000]")
+
+    def validate_network_owner_numbers(data, key_name: str) -> None:
+        # The AS numbers of the networks each published owner name means.
+        # Clients that read it match a session's network by its number, and an
+        # owner name of the lists below by its numbers here: a name without an
+        # entry would be matched as text again. An empty list is a name that
+        # means no network.
+        value = data[key_name]
+        if not isinstance(value, dict) or not value:
+            raise ValueError(f"'{key_name}' must be a non-empty dict keyed by owner name")
+        for name, numbers in value.items():
+            if not name or name != name.strip().lower():
+                raise ValueError(f"{key_name}: {name!r} must be a lowercase owner name")
+            validate_as_numbers(numbers, f"{key_name}[{name!r}]")
+
+        def owners(node):
+            if isinstance(node, dict):
+                for key, child in node.items():
+                    if key == 'asn_owners':
+                        yield from child
+                    else:
+                        yield from owners(child)
+            elif isinstance(node, list):
+                for child in node:
+                    yield from owners(child)
+
+        for owner in owners(data):
+            if owner.strip().lower() not in value:
+                raise ValueError(f"{key_name}: no entry for {owner!r}, which an asn_owners list names")
 
     def validate_credential_native_services(value, key_name: str, cloud_providers) -> None:
         # Label-keyed { included_path_suffixes, excluded_path_suffixes, ports,
@@ -3496,22 +3696,32 @@ def validate_cve_detection_params(filename: str) -> None:
         values = data[string_list_key]
         if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
             raise ValueError(f"'{string_list_key}' must be a list of non-empty strings")
-    roots = data['claimed_app_data_roots']
-    if not isinstance(roots, list):
-        raise ValueError("'claimed_app_data_roots' must be a list")
-    for root in roots:
-        if (
-            not isinstance(root, dict)
-            or set(root) != {'pattern', 'owners'}
-            or not isinstance(root['pattern'], str)
-            or not root['pattern'].strip()
-            or not isinstance(root['owners'], list)
-            or not root['owners']
-            or not all(isinstance(o, str) and o.strip() for o in root['owners'])
-        ):
-            raise ValueError(
-                "'claimed_app_data_roots' entries must be {pattern: non-empty string, owners: non-empty list of strings}"
-            )
+    claimed = {}
+    for roots_key in ('claimed_app_data_roots', 'claimed_browser_channel_roots'):
+        roots = data[roots_key]
+        if not isinstance(roots, list):
+            raise ValueError(f"'{roots_key}' must be a list")
+        for root in roots:
+            if (
+                not isinstance(root, dict)
+                or set(root) != {'pattern', 'owners'}
+                or not isinstance(root['pattern'], str)
+                or not root['pattern'].strip()
+                or not isinstance(root['owners'], list)
+                or not root['owners']
+                or not all(isinstance(o, str) and o.strip() for o in root['owners'])
+            ):
+                raise ValueError(
+                    f"'{roots_key}' entries must be {{pattern: non-empty string, owners: non-empty list of strings}}"
+                )
+            # A path inside two claims needs the owners of both: a claim
+            # below or above another one would be owned by nobody.
+            for other in claimed:
+                if other in root['pattern'] or root['pattern'] in other:
+                    raise ValueError(
+                        f"'{roots_key}': '{root['pattern']}' and '{other}' claim the same directory"
+                    )
+            claimed[root['pattern']] = roots_key
 
     for positive_int_key in (
         'ambient_baseline_ttl_days',
@@ -3784,6 +3994,8 @@ def validate_cve_detection_params(filename: str) -> None:
         'ci_workspace_path_patterns',
         'keychain_transactional_filename_patterns',
         'benign_temp_artifact_suffixes',
+        'transient_write_artifact_suffixes',
+        'credential_document_suffixes',
         'application_storage_patterns',
         'generic_reuse_tokens',
         'generic_application_tokens',
@@ -3834,6 +4046,14 @@ def validate_cve_detection_params(filename: str) -> None:
         'project_tool_config_files',
     ):
         validate_string_list(data[list_key], list_key)
+    # A document's ending is read among the by-products' only, and an ending
+    # of a file that exists while another is written is no document's.
+    for entry in data['credential_document_suffixes']:
+        if entry not in data['benign_temp_artifact_suffixes'] or \
+                entry in data['transient_write_artifact_suffixes']:
+            raise ValueError(
+                f"credential_document_suffixes entry {entry!r} must be one of "
+                "benign_temp_artifact_suffixes and none of transient_write_artifact_suffixes")
     # The runner process whose descendants are the job: an ancestor matching
     # one makes a runner-named process part of the job, so the CI runner
     # relief refuses it. With an empty list no ancestor could be told apart
@@ -4329,6 +4549,12 @@ def validate_cve_detection_params(filename: str) -> None:
     if '/' in temp_roots['macos_per_user_temp_leaf']:
         raise ValueError("os_temp_roots['macos_per_user_temp_leaf'] must be a directory name")
 
+    # Directory names below macOS's per-user temp root.
+    mounts = data['macos_user_temp_app_mount_directories']
+    validate_lowercase_tokens(mounts, "macos_user_temp_app_mount_directories")
+    if any('/' in name for name in mounts):
+        raise ValueError("macos_user_temp_app_mount_directories entries must be directory names")
+
     # The product images that may launch the checks a file monitor takes
     # over (Windows). They grant trust, so every entry must name something
     # below the machine's Program Files directory, which only an
@@ -4450,6 +4676,41 @@ def validate_cve_detection_params(filename: str) -> None:
         if entry['operands'] not in ('command', 'command_line', 'none'):
             raise ValueError(f"{where}['operands'] must be 'command', 'command_line' or 'none'")
 
+    # The interpreters that take a program's text on their command line: names
+    # as for the wrappers and without a version, in one entry only; options;
+    # the calls that start a program, lowercase, without a module before them.
+    interpreters = data['inline_code_interpreters']
+    if not isinstance(interpreters, list) or not interpreters:
+        raise ValueError("inline_code_interpreters must be a non-empty list")
+    seen_interpreters = set()
+    for i, entry in enumerate(interpreters):
+        where = f"inline_code_interpreters[{i}]"
+        validate_exact_keys(entry, where, {
+            'names', 'code_options', 'value_options', 'calls', 'backtick_commands'})
+        for key in ('names', 'code_options', 'value_options', 'calls'):
+            validate_string_list(entry[key], f"{where}['{key}']")
+            if not entry[key] and key != 'value_options':
+                raise ValueError(f"{where}['{key}'] must not be empty")
+        for name in entry['names']:
+            if not re.fullmatch(r'[a-z][a-z_-]*', name):
+                raise ValueError(
+                    f"{where}['names'] entries must be lowercase program names without a path, an "
+                    f"extension or a version; got {name!r}")
+            if name in seen_interpreters or name in seen_wrappers or name in seen_shells:
+                raise ValueError(f"inline_code_interpreters lists {name!r}, which is listed already")
+            seen_interpreters.add(name)
+        options = entry['code_options'] + entry['value_options']
+        for option in options:
+            if not re.fullmatch(r'-[A-Za-z]|-[a-z]{2}|--[a-z][a-z-]*', option):
+                raise ValueError(f"{where} options must be '-x', '-xy' or '--name'; got {option!r}")
+        if len(set(options)) != len(options):
+            raise ValueError(f"{where} lists an option twice")
+        for call in entry['calls']:
+            if not re.fullmatch(r'[a-z_][a-z0-9_]*( [a-z]+)*', call):
+                raise ValueError(f"{where}['calls'] entries must be lowercase names; got {call!r}")
+        if not isinstance(entry['backtick_commands'], bool):
+            raise ValueError(f"{where}['backtick_commands'] must be a boolean")
+
     # The directories a store owned by lock may never be (2.3.3): the
     # parents of users' roots (homes, per-user runtime directories), the
     # roots that are a home themselves, the parents of volume roots, and the
@@ -4503,6 +4764,233 @@ def validate_cve_detection_params(filename: str) -> None:
     validate_exact_keys(stub, 'windows_temp_powershell_stub', {'name_prefix', 'name_suffix'})
     validate_lowercase_tokens([stub['name_prefix'], stub['name_suffix']], 'windows_temp_powershell_stub')
 
+    # A sign-in to a Git host is graded LOW, so every list allows and stays
+    # narrow: options and keys that only shape the client's own connection
+    # (none that runs a command, forwards, tunnels, shares the connection,
+    # takes another configuration or reaches another host), a client below an
+    # install root only an administrator writes, hosts with their network.
+    validate_evidence_score_bands(data['evidence_score_bands'], 'evidence_score_bands')
+    validate_match_texts(
+        data['path_shapes'],
+        'path_shapes',
+        {
+            'project_git_file_names', 'project_git_directory_file_names',
+            'developer_project_path_segments', 'developer_project_excluded_name_prefixes',
+            'developer_project_excluded_names', 'developer_project_extensions',
+            'ssh_public_trust_store_suffixes', 'ssh_public_trust_store_segments',
+            'packagekit_sandbox_markers', 'profile_layout_tokens',
+            'extensionless_document_names',
+        },
+        {'jvm_perfdata_directory_marker', 'packagekit_scripts_segment'},
+    )
+    validate_match_texts(
+        data['divergence_process_places'],
+        'divergence_process_places',
+        {
+            'temporary_or_injected_segments', 'suspicious_runtime_segments',
+            'trusted_tool_prefixes', 'time_and_name_service_names',
+        },
+        set(),
+    )
+    shapes = data['credential_helper_platform_shapes']
+    if not isinstance(shapes, dict) or set(shapes) != {'macos', 'linux', 'windows'}:
+        raise ValueError("'credential_helper_platform_shapes' must be {macos, linux, windows}")
+    for platform, shape in shapes.items():
+        validate_match_texts(
+            shape,
+            f"credential_helper_platform_shapes['{platform}']",
+            {'path_prefixes', 'path_segments', 'names', 'name_prefixes', 'name_suffixes'},
+            set(),
+            may_be_empty=True,
+        )
+    validate_network_owner_numbers(data, 'network_owner_numbers')
+    sign_in = data['git_host_ssh_sign_in']
+    validate_exact_keys(sign_in, 'git_host_ssh_sign_in', {
+        'account', 'admin_root_clients', 'config_keys', 'config_option', 'flag_options',
+        'hosts', 'max_outbound_bytes', 'value_options',
+    })
+    for key in ('admin_root_clients', 'config_keys'):
+        if not sign_in[key]:
+            raise ValueError(f"git_host_ssh_sign_in['{key}'] must be non-empty")
+        validate_lowercase_tokens(sign_in[key], f"git_host_ssh_sign_in['{key}']")
+    for client in sign_in['admin_root_clients']:
+        if not re.fullmatch(r'[a-z0-9 ._-]+(/[a-z0-9 ._-]+)+\.exe', client):
+            raise ValueError(
+                f"git_host_ssh_sign_in['admin_root_clients'] entry {client!r} must be a program "
+                "below an install root: a relative, '/'-separated path ending in .exe")
+    if not isinstance(sign_in['account'], str) or not re.fullmatch(r'[a-z][a-z0-9_-]*', sign_in['account']):
+        raise ValueError("git_host_ssh_sign_in['account'] must be a lowercase account name")
+    if not isinstance(sign_in['config_option'], str) or sign_in['config_option'] not in sign_in['value_options']:
+        raise ValueError("git_host_ssh_sign_in['config_option'] must be one of its value_options")
+    for key in ('flag_options', 'value_options'):
+        validate_string_list(sign_in[key], f"git_host_ssh_sign_in['{key}']")
+        for option in sign_in[key]:
+            if not re.fullmatch(r'[A-Za-z0-9]', option):
+                raise ValueError(f"git_host_ssh_sign_in['{key}'] entry {option!r} must be one option character")
+            if option in 'ABDFGIJLMNOPRSVWXYbefgmstwy':
+                raise ValueError(
+                    f"git_host_ssh_sign_in['{key}'] entry {option!r} does more than sign in "
+                    "(a forward, a tunnel, a shared connection, another configuration, a terminal)")
+    for config_key in sign_in['config_keys']:
+        if not re.fullmatch(r'[a-z]+', config_key) or re.search(
+                r'command|forward|proxy|control|env$|hostname|include|canonical|tunnel|agent|provider|^match$|^user$', config_key):
+            raise ValueError(
+                f"git_host_ssh_sign_in['config_keys'] entry {config_key!r} must name a key that only "
+                "shapes the client's own connection")
+    if not isinstance(sign_in['hosts'], list) or not sign_in['hosts']:
+        raise ValueError("git_host_ssh_sign_in['hosts'] must be a non-empty list")
+    for i, host in enumerate(sign_in['hosts']):
+        where = f"git_host_ssh_sign_in['hosts'][{i}]"
+        validate_exact_keys(host, where, {
+            'addresses', 'answer_names', 'as_numbers', 'name', 'ports', 'shared_network',
+        })
+        validate_string_list(host['answer_names'], f"{where}['answer_names']")
+        for name in [host['name'], *host['answer_names']]:
+            if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9-]+(\.[a-z0-9-]+)+', name):
+                raise ValueError(f"{where}: {name!r} must be a lowercase host name")
+        if not isinstance(host['shared_network'], bool):
+            raise ValueError(f"{where}['shared_network'] must be a boolean")
+        for key, high in (('ports', 65535), ('as_numbers', 4294967295)):
+            values = host[key]
+            if not isinstance(values, list) or not values or any(
+                    isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= high for v in values):
+                raise ValueError(f"{where}['{key}'] must be a non-empty list of numbers between 1 and {high}")
+        # A network that is the host's own says who answered; in any other the
+        # number would take each customer of the carrier for the Git host.
+        # GitHub's is the one checked to be its own (AS36459).
+        if not host['shared_network'] and set(host['as_numbers']) != {36459}:
+            raise ValueError(f"{where}['shared_network'] must be true: others may rent addresses of that network")
+        # In a shared network the host is known by its own addresses: single
+        # ones, or the blocks its owner publishes as its own.
+        if not isinstance(host['addresses'], list) or bool(host['addresses']) != host['shared_network']:
+            raise ValueError(f"{where}['addresses'] must be a list, filled for a shared network only")
+        for address in host['addresses']:
+            try:
+                network = ipaddress.ip_network(address)
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"{where}['addresses'] entry {address!r} must be a network: {error}") from error
+            if network.prefixlen < (20 if network.version == 4 else 32):
+                raise ValueError(f"{where}['addresses'] entry {address!r} is wider than one host's own block")
+    sent = sign_in['max_outbound_bytes']
+    if isinstance(sent, bool) or not isinstance(sent, int) or not 1024 <= sent <= 8192:
+        raise ValueError(
+            "git_host_ssh_sign_in['max_outbound_bytes'] must be between 1024 and 8192: a sign-in "
+            "sends 1.4 to 5 KB, a command or a tunnel more")
+
+    # A system service and its vendor, graded MEDIUM where the pair alerts
+    # otherwise: the networks are Apple's own, the names those of its services
+    # (never a host where anybody can store or publish; a whole zone only for
+    # push), and a host other developers use too is bounded in bytes.
+    egress = data['platform_service_vendor_egress']
+    validate_exact_keys(egress, 'platform_service_vendor_egress', {
+        'as_numbers', 'bounded_hosts', 'bounded_max_outbound_bytes', 'carrier_programs',
+        'hosts', 'rewrite_markers', 'store_markers', 'writable_roots',
+    })
+    for key in ('bounded_hosts', 'carrier_programs', 'hosts', 'rewrite_markers', 'store_markers', 'writable_roots'):
+        if not egress[key]:
+            raise ValueError(f"platform_service_vendor_egress['{key}'] must be non-empty")
+        validate_lowercase_tokens(egress[key], f"platform_service_vendor_egress['{key}']")
+    networks = egress['as_numbers']
+    if not isinstance(networks, list) or not networks or not all(
+            type(number) is int and number in (714, 6185) for number in networks):
+        raise ValueError(
+            "platform_service_vendor_egress['as_numbers'] must hold Apple's own networks only (714, 6185): "
+            "in any other the address says nothing of who answered")
+    for key in ('hosts', 'bounded_hosts'):
+        for name in egress[key]:
+            where = f"platform_service_vendor_egress['{key}'] entry {name!r}"
+            if name == '.push-apple.com.akadns.net' and key == 'hosts':
+                continue
+            if not re.fullmatch(
+                    r'[a-z0-9-]+(\.[a-z0-9-]+)*\.(apple-dns\.net|aaplimg\.com|idms-apple\.com\.akadns\.net)', name):
+                raise ValueError(f"{where} must be the whole name of a service of Apple's own zones")
+            if re.search(r'(^|\.)(cvws|mask|share|sharedstreams|testflight|www)\.|icloud-content', name):
+                raise ValueError(f"{where} is a host where anybody can store or publish")
+            if key == 'hosts' and re.search(r'cloudkit|gateway', name):
+                raise ValueError(f"{where} holds what other developers store: it belongs in bounded_hosts")
+    if set(egress['hosts']) & set(egress['bounded_hosts']):
+        raise ValueError("platform_service_vendor_egress: a name is in hosts or in bounded_hosts, not in both")
+    sent = egress['bounded_max_outbound_bytes']
+    if type(sent) is not int or not 1024 <= sent <= 65536:
+        raise ValueError(
+            "platform_service_vendor_egress['bounded_max_outbound_bytes'] must be between 1024 and 65536: "
+            "a keychain is several hundred KB")
+    for program in ('nsurlsessiond', 'security_authtrampoline', 'xpcproxy'):
+        if program not in egress['carrier_programs']:
+            raise ValueError(f"platform_service_vendor_egress['carrier_programs'] must name {program!r}")
+    if any('/' in program for program in egress['carrier_programs']):
+        raise ValueError("platform_service_vendor_egress['carrier_programs'] entries are program names, not paths")
+    for marker in egress['store_markers']:
+        if not re.fullmatch(r'/library/keychains/(login\.keychain-db|\.fl)', marker):
+            raise ValueError(
+                f"platform_service_vendor_egress['store_markers'] entry {marker!r} must be the login "
+                "keychain or its lock file")
+    for marker in egress['rewrite_markers']:
+        if marker != '/library/keychains/login.keychain-db.sb-':
+            raise ValueError(
+                f"platform_service_vendor_egress['rewrite_markers'] entry {marker!r} must be the copy the "
+                "keychain library renames onto the login keychain")
+    for root in egress['writable_roots']:
+        if not root.endswith('/') or not any(
+                root.startswith(prefix) and root != prefix for prefix in data['os_service_image_path_prefixes']):
+            raise ValueError(
+                f"platform_service_vendor_egress['writable_roots'] entry {root!r} must be a directory below "
+                "one of os_service_image_path_prefixes, with its trailing '/'")
+
+    # Tools that write what they were handed: program names (no directory, no
+    # .exe) and program endings. A copying tool loses the credit of its install
+    # directory, and a system downloader's program is graded up, so an entry
+    # tightens; a shell or a script runtime has lists of its own.
+    tools = data['temp_write_tools']
+    validate_exact_keys(tools, 'temp_write_tools', {
+        'copying_tools', 'program_extensions', 'system_downloaders',
+    })
+    for key in ('copying_tools', 'program_extensions', 'system_downloaders'):
+        if not tools[key]:
+            raise ValueError(f"temp_write_tools['{key}'] must be non-empty")
+        validate_lowercase_tokens(tools[key], f"temp_write_tools['{key}']")
+    for key in ('copying_tools', 'system_downloaders'):
+        for name in tools[key]:
+            if not re.fullmatch(r'[a-z0-9][a-z0-9._-]*', name) or name.endswith('.exe'):
+                raise ValueError(
+                    f"temp_write_tools['{key}'] entry {name!r} must be a program's name without "
+                    "directory and without .exe")
+            if name in data['script_runtime_basenames']:
+                raise ValueError(
+                    f"temp_write_tools['{key}'] entry {name!r} is a script runtime "
+                    "(script_runtime_basenames)")
+    for ending in tools['program_extensions']:
+        if not re.fullmatch(r'\.[a-z0-9]+', ending):
+            raise ValueError(
+                f"temp_write_tools['program_extensions'] entry {ending!r} must be a file ending with its dot")
+
+    hosts = data['project_instruction_hosts']
+    validate_exact_keys(hosts, 'project_instruction_hosts', {
+        'enabled', 'max_hosts', 'max_outbound_bytes', 'negation_words', 'scheme_ports',
+    })
+    if not isinstance(hosts['enabled'], bool):
+        raise ValueError("project_instruction_hosts['enabled'] must be a boolean")
+    for key, most in (('max_hosts', 256), ('max_outbound_bytes', 1048576)):
+        value = hosts[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= most:
+            raise ValueError(
+                f"project_instruction_hosts['{key}'] must be an integer from 1 to {most}")
+    validate_lowercase_tokens(hosts['negation_words'], "project_instruction_hosts['negation_words']")
+    for word in ('never', 'not'):
+        if word not in hosts['negation_words']:
+            raise ValueError(
+                f"project_instruction_hosts['negation_words'] must hold {word!r}: a line that "
+                "forbids a host would permit it")
+    ports = hosts['scheme_ports']
+    if not isinstance(ports, dict) or not ports:
+        raise ValueError("project_instruction_hosts['scheme_ports'] must be a non-empty object")
+    for scheme, port in ports.items():
+        if (not re.fullmatch(r'[a-z][a-z0-9+.-]*', scheme) or isinstance(port, bool)
+                or not isinstance(port, int) or not 1 <= port <= 65535):
+            raise ValueError(
+                f"project_instruction_hosts['scheme_ports'] entry {scheme!r} must be a scheme "
+                "with a port")
+
     # The WiX Burn bundle layout: staging directory names (one path segment
     # each, below the bundle's {GUID} temp directory), the log extension and
     # the elevated-log suffix, the digit counts of the log timestamp
@@ -4526,7 +5014,8 @@ def validate_cve_detection_params(filename: str) -> None:
         'executable_extensions', 'executable_hash_max_bytes',
         'executable_hash_looks', 'executable_hash_look_interval_ms',
         'executable_hash_read_slack_ms', 'os_program_roots',
-        'parent_fetch_max_age_secs', 'engine_copy_max_patched_bytes',
+        'parent_fetch_max_age_secs', 'parent_fetch_start_margin_ms',
+        'engine_copy_max_patched_bytes',
     })
     if not burn['staging_directories']:
         raise ValueError("wix_burn_layout['staging_directories'] must be non-empty")
@@ -4623,6 +5112,17 @@ def validate_cve_detection_params(filename: str) -> None:
             "wix_burn_layout['parent_fetch_max_age_secs'] must be an integer between 1 and 600; "
             f"got {fetch_age!r}"
         )
+    # Since 2.4.3: by how many milliseconds that first packet has to precede
+    # the moment the kernel created the writer, where the capture's clock is
+    # known. Never less than the published 250, a quarter of a second: a
+    # program started while a download runs must not read as its result. Two
+    # seconds is the order the clients read without this value.
+    fetch_margin = burn['parent_fetch_start_margin_ms']
+    if isinstance(fetch_margin, bool) or not isinstance(fetch_margin, int) or not 250 <= fetch_margin <= 2000:
+        raise ValueError(
+            "wix_burn_layout['parent_fetch_start_margin_ms'] must be an integer between 250 and 2000; "
+            f"got {fetch_margin!r}"
+        )
     # Since 2.4.0: a program in an engine directory is read as the writer's
     # copy of its own engine when the file monitor found it to be that copy,
     # derived byte for byte from the writer's image, with at most this many
@@ -4655,6 +5155,57 @@ def validate_cve_detection_params(filename: str) -> None:
             )
     if len(set(roots)) != len(roots):
         raise ValueError("wix_burn_layout['os_program_roots'] has duplicates")
+
+    # Which services the readers of each class of credential file reach on a
+    # computer. `mode`: 'off' records nothing, 'shadow' records and counts
+    # only, 'on' lets the detector read the record. A closed set: a client
+    # refuses a file with a fourth value, so one is published only once every
+    # client knows it. `classes`: labels of the sensitive-paths catalog that
+    # name a service's credential. Units: `*_days` are UTC days, `max_*`
+    # entry counts.
+    learned = data['credential_destinations']
+    validate_exact_keys(learned, 'credential_destinations', {
+        'mode', 'classes', 'settle_min_age_days', 'settle_min_use_days',
+        'settle_quiet_days', 'join_min_use_days', 'retention_days',
+        'max_destinations_per_class',
+    })
+    if learned['mode'] not in ('off', 'shadow', 'on'):
+        raise ValueError(
+            "credential_destinations['mode'] must be 'off', 'shadow' or 'on': "
+            f"got {learned['mode']!r}"
+        )
+    if not learned['classes']:
+        raise ValueError("credential_destinations['classes'] must be non-empty")
+    validate_lowercase_tokens(learned['classes'], "credential_destinations['classes']")
+    if len(set(learned['classes'])) != len(learned['classes']):
+        raise ValueError("credential_destinations['classes'] has duplicates")
+    # `.env` is not a credential label of its own: it also ships committed in
+    # repositories. Its readers' destinations are recorded all the same.
+    unknown = set(learned['classes']) - set(data['sensitive_material_labels']) - {'env'}
+    if unknown:
+        raise ValueError(
+            "credential_destinations['classes'] must be credential labels: "
+            f"{sorted(unknown)} are not in 'sensitive_material_labels'"
+        )
+    for key, floor, ceiling in (
+        ('settle_min_age_days', 1, 60),
+        ('settle_min_use_days', 1, 60),
+        ('settle_quiet_days', 1, 60),
+        ('join_min_use_days', 1, 30),
+        ('retention_days', 7, 365),
+        ('max_destinations_per_class', 8, 512),
+    ):
+        value = learned[key]
+        if (isinstance(value, bool) or not isinstance(value, int)
+                or value < floor or value > ceiling):
+            raise ValueError(
+                f"credential_destinations['{key}'] must be an integer between "
+                f"{floor} and {ceiling}"
+            )
+    if learned['settle_min_age_days'] > learned['retention_days']:
+        raise ValueError(
+            "credential_destinations['settle_min_age_days'] must be at most 'retention_days'"
+        )
 
     # The per-process destination history. Units: `*_days` are UTC days,
     # `*_hours` hours, `*_minutes` minutes, `*_percent` a share between 50
@@ -4732,6 +5283,8 @@ def validate_cve_detection_params(filename: str) -> None:
         if not history[key]:
             raise ValueError(f"destination_history['{key}'] must be non-empty")
         validate_lowercase_tokens(history[key], f"destination_history['{key}']")
+        if len(set(history[key])) != len(history[key]):
+            raise ValueError(f"destination_history['{key}'] has duplicates")
     # A second-level label is a DNS label: lowercase letters only.
     for label in history['registrable_domain_second_level_labels']:
         if not label.isascii() or not label.isalpha() or not label.islower():
@@ -4739,8 +5292,6 @@ def validate_cve_detection_params(filename: str) -> None:
                 "destination_history['registrable_domain_second_level_labels'] entries must be "
                 "lowercase ASCII letters"
             )
-        if len(set(history[key])) != len(history[key]):
-            raise ValueError(f"destination_history['{key}'] has duplicates")
     # Path prefixes under which a script runtime's argument names no single
     # program: the POSIX shapes start with '/', the Windows shapes with '\\'.
     # Each ends with a separator, so it names a directory or a namespace, not
@@ -5400,6 +5951,64 @@ def validate_agent_embedded_hosts(value, key_name: str, stop_plans) -> None:
                     raise ValueError(f"'{at}.folders': '{folder}' {problem}")
 
 
+def validate_agent_opened_browsers(value, key_name: str, stop_plans) -> None:
+    # The browsers an agent can open for its user. A stop of the agent leaves
+    # one alone that was given web addresses and `arguments` only, and what it
+    # started, so an entry can never be a program of an agent:
+    # - a browser holds exactly `platforms`, `names`, `folders`, none empty;
+    #   on macOS the system starts what a program opens, never the program;
+    # - no name is in a stop plan for the same platform;
+    # - a folder is a whole one from the root of its disk, which takes an
+    #   administrator to write to;
+    # - an argument takes no value, and is none a program drives a browser by.
+    entry_keys = {'platforms', 'names', 'folders'}
+    roots = {
+        'windows': ('/program files/', '/program files (x86)/'),
+        'linux': ('/opt/', '/snap/', '/usr/lib/', '/usr/lib64/'),
+    }
+    arguments_known = {
+        '--', '--new-tab', '--new-window', '--single-argument', '-new-tab', '-new-window',
+        '-osint', '-url',
+    }
+    if not isinstance(value, dict) or set(value) != {'browsers', 'arguments'}:
+        raise ValueError(f"'{key_name}' must hold exactly ['arguments', 'browsers']")
+    _validate_quarantine_strings(value['arguments'], f"{key_name}.arguments", may_be_empty=False)
+    if not set(value['arguments']) <= arguments_known:
+        raise ValueError(
+            f"'{key_name}.arguments': {sorted(set(value['arguments']) - arguments_known)} are not "
+            "known to open a page and nothing else")
+    if not isinstance(value['browsers'], list) or not value['browsers']:
+        raise ValueError(f"'{key_name}.browsers' must list at least one browser")
+    for i, browser in enumerate(value['browsers']):
+        at = f"{key_name}.browsers[{i}]"
+        if not isinstance(browser, dict) or set(browser) != entry_keys:
+            raise ValueError(f"'{at}' must hold exactly {sorted(entry_keys)}")
+        for key in sorted(entry_keys):
+            _validate_quarantine_strings(browser[key], f"{at}.{key}", may_be_empty=False)
+        if not set(browser['platforms']) <= set(roots):
+            raise ValueError(f"'{at}.platforms' must name some of {sorted(roots)}")
+        stopped = {name for plan in stop_plans.values() for role in ('separable', 'host')
+                   for entry in plan[role]
+                   if set(entry['platforms']) & set(browser['platforms'])
+                   for name in entry['names']}
+        for name in browser['names']:
+            if name != name.lower().strip() or re.search(r'[/\\*?:]|\.exe$', name):
+                raise ValueError(
+                    f"'{at}.names': '{name}' must be a program's name: lower case, without a "
+                    "path or '.exe'")
+            if name in stopped:
+                raise ValueError(f"'{at}.names': '{name}' is in the stop plan of an agent")
+        for folder in browser['folders']:
+            allowed = [root for platform in browser['platforms'] for root in roots[platform]]
+            if (folder != folder.lower().strip() or re.search(r'[\\*?:]|/\.\.?/|//', folder)
+                    or not folder.endswith('/')
+                    or not any(folder.startswith(root) and len(folder) > len(root)
+                               for root in allowed)):
+                raise ValueError(
+                    f"'{at}.folders': '{folder}' must be a folder below one of {sorted(allowed)}: "
+                    "lower case, with '/' at its end, without a wildcard")
+
+
 def validate_agent_stop_services(value, key_name: str, stop_plans) -> None:
     # Per agent type, the services of the system its application brings. They
     # run apart from the application, without it and as the system account, so
@@ -5460,6 +6069,117 @@ def validate_agent_stop_services(value, key_name: str, stop_plans) -> None:
                     raise ValueError(
                         f"'{at}.image_needles': '{needle}' is in no place the stop plan of "
                         f"{agent} names")
+
+
+def _validate_always_allowed_folder(typed, where: str, platform: str) -> None:
+    # One entry of an always-allowed set, in the form a client compares: a rule
+    # that names more than it should would hide every use of a folder.
+    if not isinstance(typed, str) or typed != typed.strip():
+        raise ValueError(f"'{where}': {typed!r} must be a text without spaces around it")
+    root = {'common': r'~/', 'macos': r'(~|)/', 'linux': r'(~|)/', 'windows': r'(~|[A-Z]:)/'}[platform]
+    names = typed.split('/')[1:]
+    if not re.match(root, typed) or '\\' in typed or '//' in typed or typed.endswith('/'):
+        raise ValueError(
+            f"'{where}': '{typed}' must be a folder below the home (`~/...`) or a full path of "
+            f"{platform}, with '/' between names")
+    if any(name in ('.', '..', '**') for name in names):
+        raise ValueError(f"'{where}': '{typed}' must not hold '.', '..' or '**'")
+    if names[0].startswith('*') or names[-1] == '*':
+        raise ValueError(f"'{where}': '{typed}' would allow folders it does not name")
+    # A folder a person keeps their own work in, or the whole of an
+    # application's data.
+    shared = {'documents', 'desktop', 'downloads', 'library', 'library/application support',
+              '.config', '.local', '.local/share', 'appdata', 'appdata/roaming', 'appdata/local',
+              'users', 'home', 'root', 'etc', 'var', 'volumes', 'mnt', 'media', 'library/caches'}
+    if '/'.join(names).lower() in shared:
+        raise ValueError(f"'{where}': '{typed}' is not a folder of an agent or of the system")
+
+
+def validate_agent_folders(value, key_name: str) -> None:
+    # The folders agents use. `file_calls`: per agent type, the tools of its
+    # records whose arguments name a file; an agent with an empty list has
+    # records that name none, one that is absent has no reader.
+    # `machine_mounts`: where the folders of the computer are in the virtual
+    # machine of an agent's sessions. `file_changes`: the agents whose
+    # processes write files for the agent alone. The rest is the always-allowed
+    # set: per agent its own folders, the temporary folders, and for reads the
+    # system's.
+    # The enumerations are closed: a client refuses a file with a value it does
+    # not know, so a new one goes under a new field.
+    keys = {'file_calls', 'machine_mounts', 'file_changes', 'agent_folders',
+            'temporary_folders', 'system_folders'}
+    if not isinstance(value, dict) or set(value) != keys:
+        raise ValueError(f"'{key_name}' must hold exactly {sorted(keys)}")
+
+    def texts(items, where: str) -> None:
+        if (not isinstance(items, list) or not items
+                or any(not isinstance(item, str) or not item.strip() or item != item.strip()
+                       for item in items)
+                or len(set(items)) != len(items)):
+            raise ValueError(f"'{where}' must be a list of different texts")
+
+    calls = value['file_calls']
+    if not isinstance(calls, dict) or not calls:
+        raise ValueError(f"'{key_name}.file_calls' must be an object")
+    for agent, entries in calls.items():
+        where = f"{key_name}.file_calls.{agent}"
+        if agent not in AGENTS_THE_CLIENTS_KNOW:
+            raise ValueError(f"'{where}': the clients have no reader for this agent")
+        if not isinstance(entries, list):
+            raise ValueError(f"'{where}' must be a list")
+        for i, entry in enumerate(entries):
+            at = f"{where}[{i}]"
+            if not isinstance(entry, dict) or set(entry) != {'tools', 'arguments', 'names', 'act'}:
+                raise ValueError(f"'{at}' must hold exactly tools, arguments, names and act")
+            texts(entry['tools'], f"{at}.tools")
+            texts(entry['arguments'], f"{at}.arguments")
+            if entry['names'] not in ('file', 'folder', 'pattern', 'patch'):
+                raise ValueError(f"'{at}.names' must be file, folder, pattern or patch")
+            if entry['act'] not in ('read', 'change', 'remove'):
+                raise ValueError(f"'{at}.act' must be read, change or remove")
+            if entry['names'] == 'patch' and entry['act'] != 'change':
+                raise ValueError(f"'{at}': a patch changes files")
+            # A shell command says no folder for sure.
+            shells = {'bash', 'shell', 'exec', 'exec_command', 'terminal', 'powershell',
+                      'execute_command', 'run_commands', 'local_shell'}
+            if shells & {tool.lower() for tool in entry['tools']}:
+                raise ValueError(f"'{at}.tools': a shell command names no folder")
+
+    mounts = value['machine_mounts']
+    if not isinstance(mounts, dict) or not set(mounts) <= set(calls):
+        raise ValueError(f"'{key_name}.machine_mounts' must be an object of agents of file_calls")
+    for agent, mount in mounts.items():
+        if not isinstance(mount, str) or not re.fullmatch(r'(/[\w-]+)+/\*(/[\w-]+)+', mount):
+            raise ValueError(
+                f"'{key_name}.machine_mounts.{agent}' must be a path with one '*' for the name of "
+                "the session")
+
+    texts(value['file_changes'], f"{key_name}.file_changes")
+    if not set(value['file_changes']) <= set(calls):
+        raise ValueError(f"'{key_name}.file_changes' names an agent that is not in file_calls")
+
+    platforms = {'common', 'macos', 'linux', 'windows'}
+
+    def folders(lists, where: str) -> None:
+        if not isinstance(lists, dict) or set(lists) != platforms:
+            raise ValueError(f"'{where}' must hold exactly {sorted(platforms)}")
+        for platform, items in lists.items():
+            if not isinstance(items, list) or len(set(items)) != len(items):
+                raise ValueError(f"'{where}.{platform}' must be a list of different folders")
+            for item in items:
+                _validate_always_allowed_folder(item, f"{where}.{platform}", platform)
+        for platform in platforms - {'common'}:
+            if not lists['common'] and not lists[platform]:
+                raise ValueError(f"'{where}' names no folder on {platform}")
+
+    # Without its own folders in the set, every agent a client reads would be
+    # reported for its own settings.
+    if set(value['agent_folders']) != set(calls):
+        raise ValueError(f"'{key_name}.agent_folders' and file_calls must name the same agents")
+    for agent, lists in value['agent_folders'].items():
+        folders(lists, f"{key_name}.agent_folders.{agent}")
+    folders(value['temporary_folders'], f"{key_name}.temporary_folders")
+    folders(value['system_folders'], f"{key_name}.system_folders")
 
 
 def validate_agent_quarantine_command_folders(value, key_name: str) -> None:
@@ -5721,6 +6441,170 @@ def validate_agent_install_markers(value, key_name: str, agents, labels) -> None
             owners[lowered] = agent
 
 
+# What the clients take of one agent's settings and instruction files: lists
+# of settings files, kinds of instruction places, places per list, and the
+# length of a place and of the names that lead to the list of servers. Past
+# one of them a client reads nothing of the agent.
+MAX_MCP_LISTS = 4
+MAX_INSTRUCTION_LISTS = 8
+MAX_PLACES_PER_LIST = 8
+MAX_ANY_FOLDERS = 2
+MAX_PLACE_NAMES = 10
+MAX_PLACE_CHARS = 200
+MAX_KEY_NAMES = 3
+MAX_KEY_CHARS = 64
+
+# The formats and the kinds the clients know. One more is a change of the
+# clients first: those before it skip every agent that has it.
+AGENT_SETTINGS_FORMATS = ('json', 'toml', 'yaml')
+INSTRUCTION_KINDS = frozenset({
+    'rule', 'skill', 'command', 'subagent', 'memory', 'prompt', 'instruction', 'hook',
+})
+
+
+def product_folder(marker: str) -> str:
+    """The folder of the product a marker belongs to: its first names, up to
+    the one that names a product ('.example' for '.example/bin/example')."""
+    names = marker.split('/')
+    for end in range(1, len(names)):
+        folder = '/'.join(names[:end])
+        if names_a_product(f'/{folder}/'):
+            return folder
+    return marker
+
+
+def agent_place_problem(agent: str, place, markers, directories):
+    """Why `place` is not one the clients read files of `agent` at, or None.
+    It is held to what a marker is held to, lies in the folder of the product
+    one of the agent's `markers` belongs to, and in no folder that is another
+    agent's (`directories`). '*' stands for one folder, below the product's."""
+    if not isinstance(place, str) or not place:
+        return 'must be a text'
+    names = place.split('/')
+    if len(place) > MAX_PLACE_CHARS or len(names) > MAX_PLACE_NAMES:
+        return f'is longer than {MAX_PLACE_NAMES} names or {MAX_PLACE_CHARS} characters'
+    if names[-1] == '*':
+        return "must not end with '*'"
+    if names.count('*') > MAX_ANY_FOLDERS:
+        return f"holds '*' more than {MAX_ANY_FOLDERS} times"
+    for name in names:
+        if name != '*' and (name.endswith(('.', ' ')) or any(c in '\\:*?"<>|' for c in name)):
+            return f"holds {name!r}, which is not the name of a file on every platform"
+    fixed = '/'.join(names[:names.index('*')] if '*' in names else names)
+    problem = agent_marker_problem(fixed)
+    if problem:
+        return problem
+    # What follows a '*' is held to the same names.
+    if any(name in ('', '.', '..') or any(unicodedata.category(c) == 'Cc' for c in name)
+           for name in names):
+        return "must hold no empty name, no '.', no '..' and no control character"
+    if not any(f'{fixed}/'.startswith(f'{product_folder(marker)}/') for marker in markers):
+        return "is not in the folder of the product, as its markers say on this platform"
+    for name in fixed.translate(_ASCII_LOWER).split('/'):
+        if directories.get(name, agent) != agent:
+            return f"lies in '{name}', where '{directories[name]}' keeps its instructions"
+    return None
+
+
+def validate_agent_configuration_places(value, key_name: str, markers, directories) -> None:
+    """Per agent the clients have no code for, where it keeps its MCP servers
+    and its instruction files."""
+    list_keys = {'common', 'macos', 'linux', 'windows'}
+    platforms = ('macos', 'linux', 'windows')
+    if not isinstance(value, dict) or set(value) != {'agents'} or not isinstance(value['agents'], dict):
+        raise ValueError(f"'{key_name}' must hold exactly 'agents', an object")
+    with open('sensitive-paths-db.json', encoding='utf-8') as handle:
+        sensitive = json.load(handle)
+    # That list also holds the instruction documents of agents: they are
+    # watched, and hold no credential (an agent's 'mcp.json' may).
+    instructions = {pattern.lower() for pattern in sensitive['labels'].get('instruction', [])
+                    if not pattern.endswith('.json')}
+    credentials = [
+        pattern
+        for patterns in [sensitive['common_patterns'], *sensitive['platform_patterns'].values()]
+        for pattern in patterns if pattern.lower() not in instructions]
+
+    def validate_places(agent: str, places, where: str) -> list:
+        if not isinstance(places, dict) or set(places) != list_keys:
+            raise ValueError(f"'{where}' must hold exactly {sorted(list_keys)}")
+        for list_key in sorted(list_keys):
+            if not isinstance(places[list_key], list):
+                raise ValueError(f"'{where}.{list_key}' must be a list")
+            if len(places[list_key]) > MAX_PLACES_PER_LIST:
+                raise ValueError(
+                    f"'{where}.{list_key}' must hold {MAX_PLACES_PER_LIST} places at most")
+        own = markers[agent]
+        for platform in platforms:
+            installed = own['common'] + own[platform]
+            if places[platform] and not installed:
+                raise ValueError(f"'{where}.{platform}': '{agent}' has no marker on this platform")
+            listed = places['common'] + places[platform]
+            for place in listed if installed else []:
+                problem = agent_place_problem(agent, place, installed, directories)
+                if problem:
+                    raise ValueError(f"'{where}' on {platform}: {place!r} {problem}")
+            # Two spellings are two files on Linux, and one elsewhere.
+            spelled = str if platform == 'linux' else str.lower
+            if len({spelled(place) for place in listed if isinstance(place, str)}) != len(listed):
+                raise ValueError(f"'{where}' lists a place twice on {platform}")
+        return [place for list_key in sorted(list_keys) for place in places[list_key]]
+
+    def validate_instruction_places(agent: str, places, where: str) -> list:
+        # An instruction file can be shown to the person. The settings file of
+        # an agent is not held to this: it holds keys, and is protected as one.
+        listed = validate_places(agent, places, where)
+        for place in listed:
+            for pattern in credentials:
+                if pattern.rstrip('$').lower() in f'/{place}/'.lower():
+                    raise ValueError(
+                        f"'{where}': {place!r} is where credentials are kept ('{pattern}')")
+        return listed
+
+    for agent, entry in value['agents'].items():
+        where = f"{key_name}.agents.{agent}"
+        if agent not in markers:
+            raise ValueError(f"'{where}' must be an agent of agent_install_markers")
+        if not isinstance(entry, dict) or set(entry) != {
+                'mcp_servers', 'instruction_roots', 'instruction_files'}:
+            raise ValueError(
+                f"'{where}' must hold exactly mcp_servers, instruction_roots and instruction_files")
+        servers, documents = entry['mcp_servers'], entry['instruction_files']
+        if not isinstance(servers, list) or len(servers) > MAX_MCP_LISTS:
+            raise ValueError(f"'{where}.mcp_servers' must be a list of {MAX_MCP_LISTS} at most")
+        if not isinstance(documents, list) or len(documents) > MAX_INSTRUCTION_LISTS:
+            raise ValueError(
+                f"'{where}.instruction_files' must be a list of {MAX_INSTRUCTION_LISTS} at most")
+        described = []
+        for i, item in enumerate(servers):
+            at = f"{where}.mcp_servers[{i}]"
+            if not isinstance(item, dict) or set(item) != {'files', 'format', 'key'}:
+                raise ValueError(f"'{at}' must hold exactly files, format and key")
+            if item['format'] not in AGENT_SETTINGS_FORMATS:
+                raise ValueError(f"'{at}.format' must be one of {list(AGENT_SETTINGS_FORMATS)}")
+            key, is_json = item['key'], item['format'] == 'json'
+            most = 1 if item['format'] == 'yaml' else MAX_KEY_NAMES
+            if not isinstance(key, list) or not 1 <= len(key) <= most:
+                raise ValueError(f"'{at}.key' must be a list of 1 to {most} names")
+            for name in key:
+                if (not isinstance(name, str) or not 1 <= len(name) <= MAX_KEY_CHARS
+                        or any(unicodedata.category(c) == 'Cc' for c in name)
+                        or not (is_json or re.fullmatch(r'[A-Za-z0-9_-]+', name))):
+                    raise ValueError(
+                        f"'{at}.key': {name!r} must be a name, in {item['format']} one without quotes")
+            described += validate_places(agent, item['files'], f"{at}.files")
+        described += validate_instruction_places(
+            agent, entry['instruction_roots'], f"{where}.instruction_roots")
+        for i, item in enumerate(documents):
+            at = f"{where}.instruction_files[{i}]"
+            if not isinstance(item, dict) or set(item) != {'places', 'kind'}:
+                raise ValueError(f"'{at}' must hold exactly places and kind")
+            if item['kind'] not in INSTRUCTION_KINDS:
+                raise ValueError(f"'{at}.kind' must be one of {sorted(INSTRUCTION_KINDS)}")
+            described += validate_instruction_places(agent, item['places'], f"{at}.places")
+        if not described:
+            raise ValueError(f"'{where}' describes nothing")
+
+
 def validate_plans_of_published_agents(data: dict, agents: dict) -> None:
     """The process names (`agents`, of the CVE params) and the stop and
     quarantine plans of the agents the clients have no code for. A client
@@ -5810,6 +6694,15 @@ def validate_agent_visibility_params(filename: str) -> None:
         # model-API endpoints among it, to which a declared not-expected
         # pattern never applies (provider_endpoints) (2.0.5).
         'agent_llm_traffic',
+        # Per agent type, the endpoints of its model service when the user is
+        # signed in with an account instead of an API key; 2.4.3 and later
+        # read them beside the agent's provider_endpoints.
+        'agent_account_model_endpoints',
+        # What each harness of agent_harnesses documents itself as confining,
+        # and how a file an agent read is placed in the instruction inventory
+        # by its path (2.4.3).
+        'agent_harness_confinement_scopes',
+        'observed_instruction_paths',
         # What the transcript parser does not take as the agent's actions
         # (2.0.9): the tool-input keys whose values are content the agent
         # wrote or briefed (a file body, a sub-agent prompt, a search query)
@@ -5843,6 +6736,9 @@ def validate_agent_visibility_params(filename: str) -> None:
         # Per agent type, the services of the system its application brings,
         # ended with the agent and started again with it (2.4.2).
         'agent_stop_services',
+        # The browsers an agent can open for its user, which a stop of the
+        # agent leaves alone (2.4.3).
+        'agent_opened_browsers',
         # Per agent type, the programs that start it, which are made
         # non-runnable while the agent is quarantined, and per platform the
         # folders its commands are looked up in (2.4.2).
@@ -5851,6 +6747,12 @@ def validate_agent_visibility_params(filename: str) -> None:
         # Per agent type the clients have no code for, the files its product
         # leaves below a home: one of them says it is installed (2.4.2).
         'agent_install_markers',
+        # Where those agents keep their MCP servers and their instruction
+        # files (2.4.3).
+        'agent_configuration_places',
+        # The folders agents use: the tools of their records that name a file,
+        # and the folders that are always allowed (2.4.3).
+        'agent_folders',
     }
 
     def validate_string_list(value, key_name: str) -> None:
@@ -6224,10 +7126,7 @@ def validate_agent_visibility_params(filename: str) -> None:
                 raise ValueError(f"{where} must carry at least one matcher")
 
     # Component kinds the Agents view and the augmentation report key on.
-    instruction_kinds = {
-        'rule', 'skill', 'command', 'subagent', 'memory', 'prompt',
-        'instruction', 'hook',
-    }
+    instruction_kinds = INSTRUCTION_KINDS
 
     def validate_relative_path(path, key_name: str) -> None:
         # Joined onto a root the code resolves (a home, an agent's own root,
@@ -6576,7 +7475,7 @@ def validate_agent_visibility_params(filename: str) -> None:
     def validate_mcp_credential_markers(value, key_name: str) -> None:
         # The header and environment-variable names that make an MCP server's
         # authentication a shared secret (edamame_foundation::agent_visibility).
-        expected_keys = {'header_names', 'header_needles', 'env_key_needles'}
+        expected_keys = {'header_names', 'header_needles', 'env_key_needles', 'env_key_words'}
         if not isinstance(value, dict):
             raise ValueError(f"'{key_name}' must be a dict")
         if set(value.keys()) != expected_keys:
@@ -6594,6 +7493,13 @@ def validate_agent_visibility_params(filename: str) -> None:
             # Compared with the uppercased variable name.
             if not needle or needle != needle.upper():
                 raise ValueError(f"{key_name}['env_key_needles']: '{needle}' must be a non-empty uppercase string")
+        # Compared with whole words of the name. A client older than this list
+        # reads the needles alone, so each word stays among them.
+        words = value['env_key_words']
+        validate_string_list(words, f"{key_name}['env_key_words']")
+        for word in words:
+            if not word.isalnum() or word not in needles:
+                raise ValueError(f"{key_name}['env_key_words']: '{word}' must be one word and one of the needles")
 
     def validate_delegation_markers(value, key_name: str) -> None:
         # The agent vocabulary that marks a sub-agent spawn in a transcript
@@ -6680,6 +7586,56 @@ def validate_agent_visibility_params(filename: str) -> None:
                 # the parser already declares as the agent's model traffic.
                 if endpoint not in hosts:
                     raise ValueError(f"{where}['provider_endpoints']: '{endpoint}' is not in llm_hosts")
+
+    def validate_agent_harness_confinement_scopes(value, key_name: str, catalog) -> None:
+        classes = {
+            'shell_exec', 'filesystem_write', 'credential_access', 'network_egress',
+            'privilege_escalation',
+        }
+        slugs = {entry['slug'] for entry in catalog}
+        if not isinstance(value, dict) or set(value) != slugs:
+            raise ValueError(f"'{key_name}' must have one entry per harness of the catalog: {sorted(slugs)}")
+        for slug, scope in value.items():
+            validate_string_list(scope, f"{key_name}['{slug}']")
+            if not scope or len(set(scope)) != len(scope) or not set(scope) <= classes:
+                raise ValueError(f"{key_name}['{slug}'] must be a non-empty list out of {sorted(classes)}")
+
+    def validate_observed_instruction_paths(value, key_name: str) -> None:
+        if not isinstance(value, dict) or set(value) != {'config_directories', 'instruction_subdirectories'}:
+            raise ValueError(f"'{key_name}' must be {{config_directories, instruction_subdirectories}}")
+        directories = value['config_directories']
+        if not isinstance(directories, dict) or not directories:
+            raise ValueError(f"{key_name}['config_directories'] must be a non-empty dict")
+        for directory, agent in directories.items():
+            if not re.fullmatch(r'\.[a-z0-9-]+', directory):
+                raise ValueError(f"{key_name}['config_directories']: '{directory}' must be a lower-case dot folder")
+            if not isinstance(agent, str) or not re.fullmatch(r'[a-z][a-z0-9_]*', agent):
+                raise ValueError(f"{key_name}['config_directories']['{directory}'] must be an agent type")
+        subdirectories = value['instruction_subdirectories']
+        validate_string_list(subdirectories, f"{key_name}['instruction_subdirectories']")
+        if not subdirectories or not all(re.fullmatch(r'[a-z0-9_-]+', d) for d in subdirectories):
+            raise ValueError(f"{key_name}['instruction_subdirectories'] must be lower-case folder names")
+
+    def validate_agent_account_model_endpoints(value, key_name: str, traffic) -> None:
+        # The same rule as `provider_endpoints`: one exact host:port each, and
+        # never an endpoint the agent's own llm_hosts does not declare. An
+        # endpoint already in provider_endpoints is not repeated here.
+        if not isinstance(value, dict):
+            raise ValueError(f"'{key_name}' must be a dict")
+        for agent, endpoints in value.items():
+            where = f"{key_name}['{agent}']"
+            if agent not in traffic:
+                raise ValueError(f"{where}: no such agent in agent_llm_traffic")
+            validate_string_list(endpoints, where)
+            if not endpoints or len(set(endpoints)) != len(endpoints):
+                raise ValueError(f"{where} must be a non-empty list without duplicates")
+            for endpoint in endpoints:
+                if not re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+:[1-9][0-9]{0,4}', endpoint):
+                    raise ValueError(f"{where}: '{endpoint}' must be a lowercase host:port")
+                if endpoint not in traffic[agent]['llm_hosts']:
+                    raise ValueError(f"{where}: '{endpoint}' is not in llm_hosts")
+                if endpoint in traffic[agent]['provider_endpoints']:
+                    raise ValueError(f"{where}: '{endpoint}' is already in provider_endpoints")
 
     def validate_agent_identity_paths(value, key_name: str, agents) -> None:
         # Which agent a process belongs to, by name and path
@@ -7589,6 +8545,20 @@ def validate_agent_visibility_params(filename: str) -> None:
         data['agent_llm_traffic'],
         'agent_llm_traffic',
     )
+    validate_agent_harness_confinement_scopes(
+        data['agent_harness_confinement_scopes'],
+        'agent_harness_confinement_scopes',
+        data['agent_harnesses']['catalog'],
+    )
+    validate_observed_instruction_paths(
+        data['observed_instruction_paths'],
+        'observed_instruction_paths',
+    )
+    validate_agent_account_model_endpoints(
+        data['agent_account_model_endpoints'],
+        'agent_account_model_endpoints',
+        data['agent_llm_traffic'],
+    )
     validate_transcript_stores(
         data['transcript_stores'],
         'transcript_stores',
@@ -7624,6 +8594,11 @@ def validate_agent_visibility_params(filename: str) -> None:
         'agent_stop_services',
         data['agent_stop_plans'],
     )
+    validate_agent_opened_browsers(
+        data['agent_opened_browsers'],
+        'agent_opened_browsers',
+        data['agent_stop_plans'],
+    )
     validate_agent_quarantine_plans(
         data['agent_quarantine_plans'],
         'agent_quarantine_plans',
@@ -7641,7 +8616,14 @@ def validate_agent_visibility_params(filename: str) -> None:
         process_names,
         data['workspace_attribution']['agent_labels'],
     )
+    validate_agent_configuration_places(
+        data['agent_configuration_places'],
+        'agent_configuration_places',
+        data['agent_install_markers'],
+        data['observed_instruction_paths']['config_directories'],
+    )
     validate_plans_of_published_agents(data, process_names)
+    validate_agent_folders(data['agent_folders'], 'agent_folders')
 
     print("Agent visibility params validation successful")
 
@@ -7674,6 +8656,7 @@ if __name__ == "__main__":
                  validate_agent_visibility_params(arg)
             else:
                 print(f"Warning: No specific validation logic found for prefix of file '{arg}'. Skipping.")
+            refuse_repeats(arg)
             print(f"Validation successful for {arg}")
         except Exception as e:
             error_msg = f"Validation failed for {arg}: {e}"

@@ -11,8 +11,9 @@ ignore:
       tests: [ "remediation", "rollback" ]
     - metric_name: "file sharing enabled"
       tests: [ "remediation", "rollback" ]
+    # could_not_tell: no GNOME lock setting to read on these machines
     - metric_name: "too slow or disabled screensaver lock"
-      tests: [ "remediation", "rollback" ]
+      tests: [ "remediation", "rollback", "could_not_tell" ]
     - metric_name: "latest os"
       tests: [ "remediation", "rollback" ]
   Alpine:
@@ -22,8 +23,9 @@ ignore:
       tests: [ "remediation", "rollback" ]
     - metric_name: "file sharing enabled"
       tests: [ "remediation", "rollback" ]
+    # could_not_tell: no GNOME lock setting to read on these machines
     - metric_name: "too slow or disabled screensaver lock"
-      tests: [ "remediation", "rollback" ]
+      tests: [ "remediation", "rollback", "could_not_tell" ]
     - metric_name: "latest os"
       tests: [ "remediation", "rollback" ]
     # Alpine-specific ignores (e.g. ufw missing issues or kernel module limits in containers)

@@ -25,7 +25,7 @@ En rapportant un score détaillé, vous acceptez de partager les informations su
   * Adresse e-mail potentiellement compromise
   * Environement réseau non vérifié ou non sécurisé
   * Application pas à jour
-  * Votre OS n'est pas à jour
+  * Les correctifs de sécurité Android ne sont pas à jour
   * Force du mot de passe insuffisante
   * Authentification biométrique désactivée
   * Play Protect désactivé
@@ -38,6 +38,12 @@ En rapportant un score détaillé, vous acceptez de partager les informations su
 * EDAMAME Hub conserve aussi les rapports précédents pendant 7 jours avec une offre de domaine gratuite et pendant 365 jours avec une offre payante, y compris après la suppression de l'appareil ou du domaine. Ils contiennent l'identifiant de l'appareil, votre nom d'utilisateur, le type de système d'exploitation, le score global et la conformité, le statut de chaque test, les adresses IP publiques et la localisation approximative
 * Les journaux du service d'EDAMAME enregistrent les rapports que reçoit EDAMAME Hub. Aucune expiration n'est configurée pour ces journaux
 * Lorsque vous certifiez votre score, EDAMAME envoie le rapport par email à l'adresse que vous saisissez et conserve cette adresse. Sauf s'il s'agit d'une adresse edamame.tech, EDAMAME la transmet aussi à son prestataire de prospection par email, Apollo.io, qui peut vous envoyer des emails de suivi. L'équipe d'EDAMAME est avertie de chaque certification dans son espace de travail Slack, avec l'identifiant de l'appareil, le nom d'utilisateur, le système d'exploitation, le score, la ville et le pays, et l'adresse email
+
+**Autres services utilisés par EDAMAME**
+
+Ces deux services sont indépendants du rapport de score. Ils sont activés par défaut, et vous pouvez désactiver chacun dans Config > Confidentialité
+* Mixpanel, dans son service pour l'Union européenne, reçoit des événements d'utilisation, par exemple le démarrage de l'application, une analyse ou une détection, avec des nombres et des catégories. Chaque événement contient l'identifiant EDAMAME de cet appareil, son système d'exploitation, sa marque et son modèle, le programme EDAMAME et sa version, la langue, si l'application vient d'un magasin d'applications et si cette machine est un exécuteur CI/CD. Une fois que vous êtes connecté à EDAMAME Portal, les événements sont liés à votre compte Portal. Mixpanel déduit une localisation approximative de l'adresse IP de la connexion. Les événements ne contiennent ni chemins de fichiers, ni détails de sessions réseau, ni contenu de transcriptions. L'interrupteur est « Statistiques d'utilisation »
+* Sentry reçoit les rapports de plantage et d'erreur de l'application, du cœur d'EDAMAME et de l'EDAMAME Helper, et la durée d'un échantillon de leurs opérations : ce qui a échoué et à quel endroit du programme, la version d'EDAMAME, le système d'exploitation et le modèle de l'appareil. Avant l'envoi d'un rapport, EDAMAME y masque les secrets qu'il reconnaît et le nom de compte dans un dossier personnel. Le rapport d'un plantage natif de l'application, écrit par le composant de Sentry, est envoyé sans ce masquage. L'interrupteur est « Rapports de plantage »
 
 En dehors des services nommés dans cette politique, EDAMAME ne partage pas ces informations avec des tiers.
 

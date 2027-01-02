@@ -25,7 +25,7 @@ By reporting a detailed score, you agree to share the following information with
   * Potentially compromised email address
   * Unverified or unsafe network environment
   * App is not up to date
-  * Your OS is not up to date
+  * Your Android security patches are out of date
   * Weak password
   * Biometric authentication disabled
   * Play Protect disabled
@@ -38,6 +38,12 @@ By reporting a detailed score, you agree to share the following information with
 * EDAMAME Hub also keeps earlier reports for 7 days on a free domain plan and for 365 days on a paid plan, including after the device or the domain is deleted. They hold the device identifier, your username, the operating system type, the overall score and compliance, the status of each check, the public IP addresses and the approximate location
 * EDAMAME's service logs record the reports EDAMAME Hub receives. No expiry is configured for these logs
 * When you certify your score, EDAMAME emails the report to the address you enter and keeps that address. Unless it is an edamame.tech address, EDAMAME also gives it to its email outreach provider, Apollo.io, which can send you follow-up emails. EDAMAME's team is notified of each certification in its Slack workspace, with the device identifier, the username, the operating system, the score, the city and country, and the email address
+
+**Other services EDAMAME uses**
+
+These two are apart from the score report. Both are on by default, and you can turn each one off in Config > Privacy
+* Mixpanel, in its service for the European Union, receives usage events, for example the start of the app, a scan or a detection, with counts and categories. Each event holds this device's EDAMAME identifier, its operating system, brand and model, the EDAMAME program and its version, the language, whether the app comes from a store and whether this machine is a CI/CD runner. Once you sign in to the EDAMAME Portal, the events are linked to your Portal account. Mixpanel derives an approximate location from the IP address of the connection. The events hold no file paths, no details of network sessions and no content of transcripts. The switch is "Usage analytics"
+* Sentry receives the crash and error reports of the app, of EDAMAME's core and of the EDAMAME Helper, and the timing of a sample of their operations: what failed and where in the program, the EDAMAME version, the operating system and the model of the device. Before a report leaves, EDAMAME masks in it the secrets it recognizes and the account name in a home folder. The report of a native crash of the app, which Sentry's own component writes, is sent without this masking. The switch is "Crash reports"
 
 Apart from the services named in this policy, EDAMAME does not share this information with third parties.
 

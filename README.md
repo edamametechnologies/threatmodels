@@ -187,6 +187,8 @@ The `shared-infrastructure-db.json` database lists, in `shared_infrastructure_ow
 - an entry with addresses and no domain does not cover a destination that has a name when the destination's AS owner contains one of the keywords, ignoring case;
 - the learner does not learn such an address for a named destination, and learns an unnamed destination there as its network, for destinations without a name only.
 
+`shared_infrastructure_networks` lists, by AS number, the shared networks whose name holds none of the keywords (Amazon's government cloud is named `GOVCLOUD`). A network is shared when its number is listed or its name holds a keyword.
+
 Clients read the list strictly: an empty list, or one entry that is not a keyword they read (printable ASCII, no uppercase letter, no space at either end), refuses the whole file, and the client keeps the list it holds. The validator also refuses a keyword shorter than three characters, a generic keyword (one whose words are all legal forms, domain suffixes or common company and network words such as `llc`, `net` or `group`, or are shorter than three characters, or that holds no letter or digit: clients match a keyword anywhere in the owner name, so it would mark networks of every kind as shared) and a duplicate. After editing, run `python3 src/publish/update-models.py shared-infrastructure-db.json` to refresh the date and signature.
 
 ### Sensitive Path Database
